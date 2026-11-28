@@ -28,18 +28,19 @@ export function loadPages(client: ApolloClient, chapterId: number, reload = fals
   return p
 }
 
-/** 每张图的宽高比（宽 / 高），双页拼版用；原始宽度给纵向占位用 */
+/** 每张图的宽高比（宽 / 高），双页拼版用；原图像素尺寸给纵向占位和裁边、拆页的显示区域用 */
 const aspects = new Map<string, number>()
-const widths = new Map<string, number>()
+const sizes = new Map<string, { width: number; height: number }>()
 const warmed = new Set<string>()
 
 export const aspectOf = (url: string) => aspects.get(url)
-export const pixelWidthOf = (url: string) => widths.get(url)
+export const pixelSizeOf = (url: string) => sizes.get(url)
+export const pixelWidthOf = (url: string) => sizes.get(url)?.width
 
 export function rememberAspect(url: string, img: HTMLImageElement) {
   if (img.naturalWidth && img.naturalHeight) {
     aspects.set(url, img.naturalWidth / img.naturalHeight)
-    widths.set(url, img.naturalWidth)
+    sizes.set(url, { width: img.naturalWidth, height: img.naturalHeight })
   }
 }
 
@@ -53,7 +54,7 @@ export function forgetWarm(url: string) {
 export function forgetAllWarm() {
   warmed.clear()
   aspects.clear()
-  widths.clear()
+  sizes.clear()
 }
 
 /** 预加载图片（同源 Cookie 鉴权）。同一地址和裁边、预解码共用一张图。宽高比只通知一次，避免阅读页的预取效果来回触发。 */

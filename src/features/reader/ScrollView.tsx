@@ -2,9 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { cn } from '@/lib/cn'
 import { aspectOf, pixelWidthOf, rememberAspect } from './pageCache'
 import { ReaderImage } from './ReaderImage'
-import { processedSizeOf } from './pageImage'
 import { aroundSlot, padRange, slotsInView } from './scrollWindow'
-import { halfAspect, type Half } from './pageTools'
+import { halfAspect, type Area, type Half } from './pageTools'
 import { bestBandHit, scrollBandRootMargin } from './scrollBand'
 import type { ReaderSettings } from './settings'
 import { t } from '@/i18n'
@@ -27,7 +26,7 @@ function alignJump(root: HTMLDivElement | null, target: number | null) {
  */
 export function ScrollView({
   pages,
-  src,
+  area,
   splits,
   startPage,
   settings,
@@ -42,8 +41,8 @@ export function ScrollView({
   scrollerRef,
 }: {
   pages: string[]
-  /** 实际显示的地址（裁边 / 拆半后的图）；拆半页还没处理好时为 undefined */
-  src: (i: number, half?: Half) => string | undefined
+  /** 裁边 / 拆半后要显示的区域；null 为整页，拆半页还定不下来时为 undefined */
+  area: (i: number, half?: Half) => Area | null | undefined
   /** 这一页要不要拆成两半 */
   splits: (i: number) => boolean
   /** 记下一页的宽高比后通知外层，宽页才能重新判定要不要拆 */
@@ -68,7 +67,7 @@ export function ScrollView({
   const webtoon = settings.mode === 'webtoon'
   const entries = pages.flatMap((url, i) => (splits(i) ? ([0, 1] as const).map((h) => ({ url, i, half: h as Half | undefined })) : [{ url, i, half: undefined }]))
   // 哪些页拆成了两半、哪半还在占位：变了 DOM 元素就换了，要重新登记当前页的观察对象
-  const layout = entries.map((e) => `${e.i}${e.half ?? ''}${src(e.i, e.half) ? '' : '?'}`).join(',')
+  const layout = entries.map((e) => `${e.i}${e.half ?? ''}${area(e.i, e.half) === undefined ? '?' : ''}`).join(',')
   const countRef = useRef(entries.length)
   countRef.current = entries.length
   const startSlot = Math.max(0, entries.findIndex((e) => e.i === startPage))
@@ -200,27 +199,25 @@ export function ScrollView({
     >
       <div className={cn('mx-auto flex flex-col items-center', webtoon ? 'gap-0' : 'gap-4 py-4')}>
         {entries.map(({ url, i, half }, index) => {
-          const shown = src(i, half)
+          const shown = area(i, half)
           const known = aspectOf(url)
-          const processed = processedSizeOf(shown)
-          // 处理过的图宽高比和原图不同：先按估计值占位，载入后按图片自己的比例
-          const ratio = processed ? processed.width / processed.height : shown === url ? (known ?? 'auto 0.7') : half === undefined ? `auto ${known ?? 0.7}` : `auto ${halfAspect(known) ?? 0.7}`
+          // 区域定下来就按它的比例；整页按原图比例；拆半页还在等时先按估计值占位
+          const ratio = shown ? shown.width / shown.height : shown === null ? (known ?? 'auto 0.7') : `auto ${halfAspect(known) ?? 0.7}`
           const original = pixelWidthOf(url)
-          const natural = processed?.width ?? (original ? Math.round(half === undefined ? original : original / 2) : undefined)
+          const natural = shown?.width ?? (original ? Math.round(half === undefined ? original : original / 2) : undefined)
           const boxWidth = width ?? natural ?? '100%'
           const box = { width: boxWidth, maxWidth: '100%', aspectRatio: ratio } as const
           const key = `${url}#${half ?? ''}`
           const inWindow = index >= range.start && index <= range.end
           return (
             <div key={key} data-i={i} data-half={half} data-slot={index} className="block max-w-full" style={{ width: boxWidth, maxWidth: '100%' }}>
-              {inWindow && shown ? (
+              {inWindow && shown !== undefined ? (
                 <ReaderImage
                   page={i}
                   url={url}
-                  src={shown}
+                  area={shown}
                   loading="eager"
                   onLoad={(e) => {
-                    if (shown !== url) return
                     rememberAspect(url, e.currentTarget)
                     onAspect()
                   }}
@@ -230,8 +227,8 @@ export function ScrollView({
                 />
               ) : (
                 <div
-                  aria-hidden={shown ? true : undefined}
-                  aria-label={shown ? undefined : t('reader.image.processing', { n: i + 1 })}
+                  aria-hidden={shown !== undefined ? true : undefined}
+                  aria-label={shown !== undefined ? undefined : t('reader.image.processing', { n: i + 1 })}
                   className="block w-full"
                   style={box}
                 />

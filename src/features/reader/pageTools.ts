@@ -25,7 +25,7 @@ const TOLERANCE = 40
 const INK = 0.005
 /** 裁完至少要留下原图的这么多，避免把整页几乎空白的页（扉页、留白页）裁成一条 */
 const MIN_KEEP = 0.5
-/** 一边裁不到这么多就不裁，免得只差一两个像素也换一张图 */
+/** 一边裁不到这么多就不裁，几个像素的边不值得改变排版 */
 const MIN_CUT = 0.01
 /** 裁到内容后往外留一点边，线稿不会贴着屏幕边缘 */
 const MARGIN = 0.006
@@ -90,6 +90,29 @@ export function halfBox(box: Box, half: Half, rtl: boolean): Box {
   const mid = (box.left + box.right) / 2
   const leftSide = rtl ? half === 1 : half === 0
   return leftSide ? { ...box, right: mid } : { ...box, left: mid }
+}
+
+/** 页面上实际显示的区域，单位是原图像素 */
+export interface Area {
+  x: number
+  y: number
+  width: number
+  height: number
+  /** 原图尺寸：显示时按它把整张图摆到区域后面 */
+  sourceWidth: number
+  sourceHeight: number
+}
+
+/** 比例裁剪框换成整数像素；不足 1 像素按 1 算 */
+export function areaOf(box: Box, sourceWidth: number, sourceHeight: number): Area {
+  return {
+    x: Math.round(box.left * sourceWidth),
+    y: Math.round(box.top * sourceHeight),
+    width: Math.max(1, Math.round((box.right - box.left) * sourceWidth)),
+    height: Math.max(1, Math.round((box.bottom - box.top) * sourceHeight)),
+    sourceWidth,
+    sourceHeight,
+  }
 }
 
 /** 拆分后一半的宽高比；未知时返回 undefined */

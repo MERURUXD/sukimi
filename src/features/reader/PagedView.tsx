@@ -1,11 +1,11 @@
 import { useGesture } from '@use-gesture/react'
-import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react'
 import { cn } from '@/lib/cn'
 import { blocksWheelTurn, clampPan, flipStillCurrent, invalidateFlip, MAX_ZOOM, NO_ZOOM, panBounds, settle, swipeResult, TAP_ZOOM, zoomAround, type Zoom } from './gestures'
 import { ReaderImage } from './ReaderImage'
 import { rememberAspect } from './pageCache'
 import { decodePage } from './pageDecode'
-import type { Half } from './pageTools'
+import type { Area, Half } from './pageTools'
 import type { ReaderSettings } from './settings'
 import { t } from '@/i18n'
 
@@ -26,6 +26,20 @@ const DOUBLE_MS = 250
 const WHEEL_SETTLE_MS = 200
 
 /**
+ * 只显示一部分时框的尺寸，与整页图片在各适应方式下的规则一致：
+ * 框没有图片那样的固有尺寸，按区域的原图像素和宽高比算出来。n 是这一屏并排几页。
+ */
+function frameSize(fit: ReaderSettings['fit'], n: number, a: Area): CSSProperties {
+  const ratio = a.width / a.height
+  const aspectRatio = `${a.width} / ${a.height}`
+  // 原图像素就是 CSS 像素：适应屏幕时不放大，最多缩到屏幕宽高之内
+  if (fit === 'screen') return { width: `min(${a.width}px, ${100 / n}vw, calc(100dvh * ${ratio}))`, aspectRatio }
+  if (fit === 'height') return { width: `calc(100dvh * ${ratio})`, aspectRatio }
+  if (fit === 'width') return { width: `${100 / n}vw`, aspectRatio }
+  return { width: a.width, aspectRatio }
+}
+
+/**
  * 轨道保留相邻屏，翻页后同一元素换到中间，避免空白或重建。
  * 单击需等待双击判定；双指或 Ctrl+滚轮围绕指针缩放，一次滚动手势只翻一页。
  */
@@ -34,7 +48,7 @@ export function PagedView({
   screen,
   prevScreen,
   nextScreen,
-  src,
+  area,
   settings,
   onLeft,
   onRight,
@@ -51,8 +65,8 @@ export function PagedView({
   /** 相邻的一屏：拖动时摆在当前页两边，翻过去时直接接上 */
   prevScreen?: Screen
   nextScreen?: Screen
-  /** 实际显示的地址（裁边 / 拆半后的图）；拆半页还没处理好时为 undefined */
-  src: (i: number, half?: Half) => string | undefined
+  /** 裁边 / 拆半后要显示的区域；null 为整页，拆半页还定不下来时为 undefined */
+  area: (i: number, half?: Half) => Area | null | undefined
   settings: ReaderSettings
   onLeft: () => void
   onRight: () => void
@@ -98,8 +112,7 @@ export function PagedView({
   }, [key, settings.dir])
 
   // 相邻两屏和再往外一页提前解码，翻页时直接有画面
-  const near = [nextScreen, prevScreen].flatMap((sc) => (sc ? sc.pages.map((i) => src(i, sc.half)) : []))
-  const nearKey = near.join('|')
+  const nearKey = [nextScreen, prevScreen].flatMap((sc) => (sc ? sc.pages.map((i) => pages[i]) : [])).join('|')
   useEffect(() => {
     const lo = Math.min(...screen.pages)
     const hi = Math.max(...screen.pages)
@@ -275,24 +288,24 @@ export function PagedView({
   const imgsOf = ({ pages: sp, half }: Screen) => {
     const style = fit === 'screen' ? { maxWidth: `${100 / sp.length}vw` } : fit === 'width' ? { width: `${100 / sp.length}vw` } : undefined
     return (settings.dir === 'rtl' ? [...sp].reverse() : sp).map((i) => {
-      const shown = src(i, half)
+      const shown = area(i, half)
       const k = `${pages[i]}#${half ?? ''}`
-      // 拆半页还没处理好：先空着，免得整张闪一下再换成半张
-      if (!shown) return <div key={k} className="h-dvh w-screen flex-none" aria-label={t('reader.image.processing', { n: i + 1 })} />
+      // 拆半页还定不下区域：先空着，免得整张闪一下再换成半张
+      if (shown === undefined) return <div key={k} className="h-dvh w-screen flex-none" aria-label={t('reader.image.processing', { n: i + 1 })} />
       return (
         <ReaderImage
           key={k}
           page={i}
           url={pages[i]}
-          src={shown}
+          area={shown}
           onLoad={(e) => {
-            // 宽高比只记原图的：拼版和「是不是宽页」都按原图判断
-            if (shown !== pages[i]) return
             rememberAspect(pages[i], e.currentTarget)
             onAspect()
           }}
           className={cn('reader-page block flex-none', imgCls)}
           style={style}
+          frameClassName="reader-page block flex-none"
+          frameStyle={shown ? frameSize(fit, sp.length, shown) : undefined}
           holdSpace={sp.length > 1}
           fallback={{ width: `${100 / sp.length}vw`, height: '100dvh' }}
         />

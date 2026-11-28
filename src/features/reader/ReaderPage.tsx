@@ -13,7 +13,7 @@ import { cn } from '@/lib/cn'
 import { isDemo } from '@/lib/demo'
 import { useBackToDetail } from './nav'
 import { loadPages, warm, aspectOf } from './pageCache'
-import { releaseReaderImages, reloadPage, pageReady, pageSrc, requestPage, splitFailed, usePageImages, type Variant } from './pageImage'
+import { releaseReaderImages, reloadPage, pageArea, pageReady, requestPage, usePageImages, type Variant } from './pageImage'
 import { prefetchIndexes } from './scrollWindow'
 import { decodePage } from './pageDecode'
 import { usePageBookmarks } from './pageBookmarks'
@@ -346,17 +346,16 @@ function ReaderSession({
   const nextSpread = paged ? nextOf(pages.length, double, shown, aspects) : undefined
   const onAspect = useCallback(() => bump((n) => n + 1), [])
 
-  /* 裁白边与拆分宽页：处理好的图换掉原图显示；页码、进度仍按原来的页算 */
+  /* 裁白边与拆分宽页：只显示原图的一部分；页码、进度仍按原来的页算 */
   usePageImages()
   const rtl = settings.dir === 'rtl'
   // Webtoon 是无缝长条，裁边会让接缝错开；双页模式的宽页本来就独占一屏，不拆
   const cropOn = settings.crop && settings.mode !== 'webtoon'
   const splitOn = settings.split && (settings.mode === 'vertical' || (paged && !double))
   const variant = (h?: Half): Variant => ({ crop: cropOn, half: h, rtl })
-  // 拆不了的宽页（太大或读不了像素）整页显示一屏
-  const splits = (i: number) => splitOn && (aspects[i] ?? 0) > WIDE && !splitFailed(pages[i], variant(0))
-  // 只为当前页附近（预加载范围内，含上一屏）的页开始处理；纵向模式视口外只有占位，不在这里启动
-  const srcOf = (i: number, h?: Half) => pageSrc(pages[i], variant(h), Math.abs(i - page) <= settings.preload + 1)
+  const splits = (i: number) => splitOn && (aspects[i] ?? 0) > WIDE
+  // 只为当前页附近（预加载范围内，含上一屏）的页开始检测白边；纵向模式视口外只有占位，不在这里启动
+  const areaAt = (i: number, h?: Half) => pageArea(pages[i], variant(h), Math.abs(i - page) <= settings.preload + 1)
   // 这一屏和下一页的宽高比都知道了才钉：没加载完时按竖页算的配对随时可能变
   const settled = [...shown, Math.max(...shown) + 1].every((i) => i >= pages.length || aspects[i] !== undefined)
   const shownKey = shown.join('-')
@@ -364,13 +363,13 @@ function ReaderSession({
     if (double && settled && pin?.join('-') !== shownKey) setPin(shownKey.split('-').map(Number))
   }, [double, settled, shownKey, pin])
 
-  // 拆页和裁边也会改图片地址、尺寸：拼版确定后，还要等最终图片处理并解码完才揭开首屏。
+  // 裁边和拆页会改变显示区域：拼版确定后，还要等白边检测完、区域确定、原图解码完才揭开首屏。
   // 每一话独立等待；显示过一次不再隐藏，失败时仍保留 4 秒兜底。
   const curHalf = paged && shown.length === 1 && splits(shown[0]) ? half : undefined
   const layoutReady = (!double || (settled && pin?.join('-') === shownKey)) && (!splitOn || shown.every((i) => aspects[i] !== undefined))
   const imagesReady = shown.every((i) => pageReady(pages[i], variant(curHalf)))
   const stable = !paged || (layoutReady && imagesReady)
-  const firstSources = JSON.stringify(shown.map((i) => srcOf(i, curHalf)))
+  const firstSources = JSON.stringify(shown.map((i) => pages[i]))
   const [revealed, setRevealed] = useState(false)
   useEffect(() => {
     if (!stable || revealed) return
@@ -397,15 +396,9 @@ function ReaderSession({
   useEffect(() => {
     for (const i of prefetchIndexes(shown, pages.length, settings.preload)) {
       warm(pages[i], onAspect)
-      // 要裁边或拆分的页提前处理好，翻到时直接显示。地址用最终要显示的那张。
-      if (cropOn && !splits(i)) requestPage(pages[i], variant())
-      if (splits(i)) for (const h of [0, 1] as const) requestPage(pages[i], variant(h))
-      for (const h of (splits(i) ? [0, 1] : [undefined]) as (Half | undefined)[]) {
-        const v = variant(h)
-        if (!pageReady(pages[i], v)) continue
-        const display = pageSrc(pages[i], v, false)
-        if (display) void decodePage(display)
-      }
+      // 提前解码，翻到时第一帧就有画面；要裁边的页同时检测白边，翻到时直接按裁好的区域显示
+      void decodePage(pages[i])
+      requestPage(pages[i], variant())
     }
     if (next && page >= last - settings.preload) {
       void loadPages(client, next.id)
@@ -568,7 +561,7 @@ function ReaderSession({
             screen={screen}
             prevScreen={prevScreen}
             nextScreen={nextScreen}
-            src={srcOf}
+            area={areaAt}
             settings={settings}
             onLeft={left}
             onRight={right}
@@ -583,7 +576,7 @@ function ReaderSession({
           scrollerRef={scroller}
           jumpTarget={landed}
           pages={pages}
-          src={srcOf}
+          area={areaAt}
           splits={splits}
           onAspect={onAspect}
           startPage={page}
