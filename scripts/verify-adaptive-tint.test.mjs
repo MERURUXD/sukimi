@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { LEGIBILITY_POLICIES, resolveLegibilityGoal } from '@sessile/core'
+import { LEGIBILITY_POLICIES, resolveLegibilityGoal } from '@sessile/core/legibility'
 import { resolveAdaptiveTint } from '../src/components/glass/legibilityLevel.ts'
 
 const TIERS = ['clear', 'regular', 'legible']

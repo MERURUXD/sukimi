@@ -12,7 +12,7 @@ import {
   type RefractFilterController,
   type RefractFilterFrame,
 } from '@sessile/dom'
-import type { LegibilityParams } from '@sessile/core'
+import type { LegibilityParams } from '@sessile/core/legibility'
 import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react'
 
 export interface MorphRefractFilterHandle {

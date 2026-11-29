@@ -11,7 +11,6 @@ import {
 } from 'react'
 import {
   clamp,
-  createGlassOverlayRenderer,
   interpolateCssGlassSurfaceToMaterial,
   parseCssBoxShadow,
   parseCssRgba,
@@ -21,6 +20,7 @@ import {
   type IGlassOverlayRenderer,
   type Rect,
 } from '@sessile/core'
+import { createGlassOverlayRenderer } from '@sessile/core/overlay'
 import {
   POPOVER_MORPH_DEFAULTS,
   createPopoverMorphController,

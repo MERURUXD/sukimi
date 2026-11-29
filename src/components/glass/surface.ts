@@ -15,7 +15,6 @@
  */
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from 'react'
 import {
-  createGlassOverlayRenderer,
   parseCssFilterOptics,
   tryParseCssRgba,
   type BackdropVeilOptics,
@@ -23,6 +22,7 @@ import {
   type OpticalMaterial,
   type ThemeMode,
 } from '@sessile/core'
+import { createGlassOverlayRenderer } from '@sessile/core/overlay'
 import {
   GlassSurfaceController,
   buildMaterialFromCssSurface,
@@ -31,6 +31,7 @@ import {
   type GlassLegibilityOptions,
   type RefractFilterConfig,
 } from '@sessile/dom'
+import { createGlassLegibility } from '@sessile/dom/legibility'
 
 export const SURFACE_ATTR = 'data-sessile'
 
@@ -235,7 +236,10 @@ export function useGlassSurface(host: RefObject<HTMLElement | null>, o: GlassSur
       }
       controller.setMode(opts.refract ? 'refract' : 'frosted')
       controller.setTheme(resting.theme)
-      controller.setLegibility(opts.legibility ? { ...opts.legibility, foreground: resting.foreground } : null)
+      // 每次刷新都换一份新的可读性状态：前景色和档位可能变了，平滑历史随之重置
+      controller.setLegibility(
+        opts.legibility ? createGlassLegibility({ ...opts.legibility, foreground: resting.foreground }) : null,
+      )
       draw()
     }
 

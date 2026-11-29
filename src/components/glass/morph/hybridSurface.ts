@@ -2,7 +2,6 @@ import { readRestingStyles } from '@/components/glass/surface'
 import type { GlassPreset, GlassTuning } from '@/design/glassTuning'
 import type { GlassMode } from '@/design/settings'
 import {
-  compensateLegibilityEdges,
   extractFieldContourPath,
   interpolateVeilOptics,
   parseCssFilterOptics,
@@ -11,10 +10,10 @@ import {
   type ExtractedCssGlassSurface,
   type GlassFieldState,
   type IGlassOverlayRenderer,
-  type LegibilityParams,
   type OpticalMaterial,
   type Rect,
 } from '@sessile/core'
+import { compensateLegibilityEdges, type LegibilityParams } from '@sessile/core/legibility'
 import { buildBackdropFilterCss, computeClampedRefractBounds, formatRgbaCss, type RefractFilterFrame } from '@sessile/dom'
 import {
   POPOVER_MORPH_DEFAULTS,

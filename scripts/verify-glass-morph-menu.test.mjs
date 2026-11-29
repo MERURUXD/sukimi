@@ -7,6 +7,8 @@ import { createServer } from 'vite'
 
 let vite
 let core
+let coreOverlay
+let coreInternal
 let dom
 let presets
 
@@ -17,6 +19,8 @@ test.before(async () => {
     logLevel: 'error',
   })
   core = await vite.ssrLoadModule('@sessile/core')
+  coreOverlay = await vite.ssrLoadModule('@sessile/core/overlay')
+  coreInternal = await vite.ssrLoadModule('@sessile/core/internal')
   dom = await vite.ssrLoadModule('@sessile/dom')
   presets = await vite.ssrLoadModule('@sessile/presets')
 })
@@ -490,7 +494,8 @@ test('Sessile popover motion (createPopoverMorphController): mid-closing open() 
 })
 
 test('Sessile overlay renderer (createGlassOverlayRenderer): GLSL safePow/transparent interior, MPL-2.0 headers, and 2D fallback', () => {
-  const { OVERLAY_VERTEX_SHADER, OVERLAY_FRAGMENT_SHADER, createGlassOverlayRenderer } = core
+  const { OVERLAY_VERTEX_SHADER, OVERLAY_FRAGMENT_SHADER } = coreInternal
+  const { createGlassOverlayRenderer } = coreOverlay
 
   assert.ok(OVERLAY_VERTEX_SHADER.includes('#version 300 es'))
   assert.ok(OVERLAY_FRAGMENT_SHADER.includes('#version 300 es'))
@@ -740,14 +745,12 @@ test('contour extractFieldContourPath: 128-step bisected Marching Squares achiev
 })
 
 test('Route B3 MorphRefractFilter helpers & Popover integration contracts', () => {
+  const { buildCircularBevelTable, buildColorOpticsMatrix, buildContourAlphaDataUrl } = coreInternal
   const {
-    buildCircularBevelTable,
-    buildColorOpticsMatrix,
     parseCssFilterOptics,
     parseCssBoxShadow,
     parseCssGlassSurface,
     interpolateCssGlassSurfaceToMaterial: interpolateCssGlassSurfaceToOverlay,
-    buildContourAlphaDataUrl,
   } = core
 
   // Circular-bevel lookup table: monotonically non-decreasing, antisymmetric around 0.5, calibrated Sobel divisor
@@ -928,7 +931,7 @@ test('Route B3 MorphRefractFilter helpers & Popover integration contracts', () =
     brightness: 1,
     contrast: 1,
   })
-  const expectedLut = core.resolveRefractionProfileLut({ profile: 'squircle', ior: 1.5, thicknessRatio: 1.32 })
+  const expectedLut = coreInternal.resolveRefractionProfileLut({ profile: 'squircle', ior: 1.5, thicknessRatio: 1.32 })
   approx(
     Number(document.querySelector('#morph-test feDisplacementMap').getAttribute('scale')),
     2 * 12 * expectedLut.maxDisplacementRatio,
@@ -990,7 +993,7 @@ function decodeStoredRgbaPng(dataUrl) {
 }
 
 test('createRefractMapBuilder: stored PNG validity (>65535B multi-block), inward normal polarity, bevel decay, inward AA alpha, smin neck, and cache reuse', () => {
-  const builder = core.createRefractMapBuilder()
+  const builder = coreInternal.createRefractMapBuilder()
   // 旧参数 (platter, droplet, blendK, isMerged) 换成 field：droplet 为 null 或 isMerged 时只含 platter
   const build = ({ platter, droplet, blendK, isMerged, ...rest }) =>
     builder.build({ ...rest, field: { primitives: droplet && !isMerged ? [platter, droplet] : [platter], blendK } })
