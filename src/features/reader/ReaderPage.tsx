@@ -12,6 +12,7 @@ import { sfwAttr } from '@/lib/devSafe'
 import { cn } from '@/lib/cn'
 import { isDemo } from '@/lib/demo'
 import { useBackToDetail } from './nav'
+import { acquireImage } from './imageLoad'
 import { loadPages, warm, aspectOf } from './pageCache'
 import { releaseReaderImages, reloadPage, pageArea, pageReady, requestPage, usePageImages, type Variant } from './pageImage'
 import { prefetchIndexes } from './scrollWindow'
@@ -19,7 +20,7 @@ import { decodePage } from './pageDecode'
 import { usePageBookmarks } from './pageBookmarks'
 import { WIDE, filterCss, type Half } from './pageTools'
 import { PagedView, type Screen } from './PagedView'
-import { atChapterEnd } from './progress'
+import { atChapterEnd, startPageOf } from './progress'
 import { useProgressSync } from './progressSync'
 import { savePages } from './savePage'
 import { ReaderChrome } from './ReaderChrome'
@@ -112,6 +113,13 @@ export function ReaderPage() {
   const [latched, setLatched] = useState<number | null>(null)
   if (synced && latched !== mangaId) setLatched(mangaId)
   const settingsReady = synced || latched === mangaId
+  // 页面列表和本话一到就开始下载起始页：阅读会话还要等阅读设置核对（按漫画记住时多一次往返），
+  // 图片地址与设置无关，不必跟着等。会话挂上后由它自己预加载：它会去掉书签页参数、进度也会变，这里再算会多取一张别的页
+  const { search } = useLocation()
+  const firstUrl = !settingsReady && chapter && pages?.id === chapterId && pages.urls.length ? pages.urls[startPageOf(chapter, pages.urls.length - 1, search, pages.startPage)] : undefined
+  useEffect(() => {
+    if (firstUrl) acquireImage(firstUrl)
+  }, [firstUrl])
   useMigrateReaderPrefs()
   const back = useBackToDetail(mangaId)
   const bg = BGS.find((b) => b.value === settings.bg)!
@@ -264,17 +272,7 @@ function ReaderSession({
   const last = pages.length - 1
   useWakeLock(settings.keepAwake)
 
-  // 从页面书签进来时（?page=第几页）直接到那一页；否则没读完的话从上次的页开始
-  const wanted = Number(new URLSearchParams(location.search).get('page'))
-  const startPage =
-    resumePage !== undefined
-      ? Math.min(resumePage, last)
-      : Number.isInteger(wanted) && wanted >= 1
-        ? Math.min(wanted - 1, last)
-        : !chapter.isRead && chapter.lastPageRead > 0
-          ? Math.min(chapter.lastPageRead, last)
-          : 0
-  const [page, setPage] = useState(startPage)
+  const [page, setPage] = useState(() => startPageOf(chapter, last, location.search, resumePage))
   const currentPage = useRef(page)
   useEffect(() => { currentPage.current = page }, [page])
   // 书签页参数只用一次：去掉它，刷新或返回时按阅读进度续读
@@ -393,9 +391,11 @@ function ReaderSession({
   const nextScreen = curHalf === 0 ? { pages: shown, half: 1 as const } : screenOf(nextSpread, 0)
   const prevScreen = curHalf === 1 ? { pages: shown, half: 0 as const } : screenOf(prevSpread, 1)
 
-  /* 预加载当前屏前后各几页（含上一屏）；快读完时预取下一话 */
+  /* 预加载当前屏前后各几页（含上一屏）；快读完时预取下一话。
+     首屏揭开前只下当前屏（双页再加后一页，拼版要用它的宽高比）：同时下载会平分带宽，慢网下首屏要多等好几张图 */
   useEffect(() => {
-    for (const i of prefetchIndexes(shown, pages.length, settings.preload)) {
+    const near = holding ? (double ? [...shown, Math.max(...shown) + 1].filter((i) => i < pages.length) : shown) : prefetchIndexes(shown, pages.length, settings.preload)
+    for (const i of near) {
       warm(pages[i], onAspect)
       // 提前解码，翻到时第一帧就有画面；要裁边的页同时检测白边，翻到时直接按裁好的区域显示
       void decodePage(pages[i])
@@ -407,7 +407,7 @@ function ReaderSession({
         .catch(() => {})
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, settings.preload, pages, next, client, cropOn, splitOn, rtl, aspectTick])
+  }, [page, settings.preload, pages, next, client, cropOn, splitOn, rtl, aspectTick, holding, double])
 
   /* 进度回写（规则见 progress.ts） */
   const { synced, leave } = useProgressSync(mangaId, chapter, page, atChapterEnd(shown, last, splits(last), half), last)

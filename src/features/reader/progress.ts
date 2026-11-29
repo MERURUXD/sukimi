@@ -7,6 +7,17 @@ export type Progress = { page: number; read: boolean }
 
 type ChapterState = { lastPageRead: number; isRead: boolean }
 
+/**
+ * 打开一话时从哪一页开始（从 0 数）：重新加载时留在原处；从页面书签进来（?page=第几页）到那一页；
+ * 否则没读完的话从上次的页开始，读完的从头。
+ */
+export function startPageOf(chapter: ChapterState, last: number, search: string, resumePage?: number) {
+  if (resumePage !== undefined) return Math.min(resumePage, last)
+  const wanted = Number(new URLSearchParams(search).get('page'))
+  if (Number.isInteger(wanted) && wanted >= 1) return Math.min(wanted - 1, last)
+  return !chapter.isRead && chapter.lastPageRead > 0 ? Math.min(chapter.lastPageRead, last) : 0
+}
+
 /** 是否读到了这一话的结尾：最后一页是拆成两半的宽页时，读到后一半才算读完 */
 export function atChapterEnd(shown: readonly number[], last: number, lastSplits: boolean, half: 0 | 1) {
   return Math.max(...shown) >= last && (!lastSplits || half === 1)

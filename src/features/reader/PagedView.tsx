@@ -111,15 +111,17 @@ export function PagedView({
     scroller.current?.scrollTo({ top: 0, left: settings.dir === 'rtl' ? scroller.current.scrollWidth : 0 })
   }, [key, settings.dir])
 
-  // 相邻两屏和再往外一页提前解码，翻页时直接有画面
+  // 相邻两屏和再往外一页提前解码，翻页时直接有画面。首屏揭开前（hidden）不挂相邻屏、不预解码：
+  // 解码要先下载，会和当前屏平分带宽
   const nearKey = [nextScreen, prevScreen].flatMap((sc) => (sc ? sc.pages.map((i) => pages[i]) : [])).join('|')
   useEffect(() => {
+    if (hidden) return
     const lo = Math.min(...screen.pages)
     const hi = Math.max(...screen.pages)
     for (const u of nearKey.split('|')) void decodePage(u || undefined)
     for (const i of [hi + 2, lo - 2]) void decodePage(pages[i])
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, pages, nearKey])
+  }, [key, pages, nearKey, hidden])
 
   useEffect(
     () => () => {
@@ -320,7 +322,7 @@ export function PagedView({
     { sp: rtl ? nextScreen : prevScreen, pos: -1 },
     { sp: screen, pos: 0 },
     { sp: rtl ? prevScreen : nextScreen, pos: 1 },
-  ].filter((p): p is { sp: Screen; pos: number } => !!p.sp)
+  ].filter((p): p is { sp: Screen; pos: number } => !!p.sp && (p.pos === 0 || !hidden))
 
   return (
     // 外层裁切：轨道平移时内容不会被推出边缘冒出滚动条；手势、点击都挂在这里
