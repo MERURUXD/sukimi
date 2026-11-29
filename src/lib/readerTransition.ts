@@ -233,17 +233,21 @@ export function installReaderTransition(basePath = '') {
         }
       },
     })
+    const played: Animation[] = []
     void t.ready
       .then(() => {
         const { page, back, el, duration } = frames(dir, src?.rect)
         const opts = { duration, fill: 'forwards' } as const
-        html.animate(page, { ...opts, pseudoElement: dir === 'in' ? '::view-transition-new(root)' : '::view-transition-old(root)' })
-        html.animate(back, { ...opts, pseudoElement: dir === 'in' ? '::view-transition-old(root)' : '::view-transition-new(root)' })
-        if (src) html.animate(el, { ...opts, pseudoElement: '::view-transition-group(reader-src)' })
+        played.push(html.animate(page, { ...opts, pseudoElement: dir === 'in' ? '::view-transition-new(root)' : '::view-transition-old(root)' }))
+        played.push(html.animate(back, { ...opts, pseudoElement: dir === 'in' ? '::view-transition-old(root)' : '::view-transition-new(root)' }))
+        if (src) played.push(html.animate(el, { ...opts, pseudoElement: '::view-transition-group(reader-src)' }))
       })
       .catch(() => {})
     void t.finished
       .finally(() => {
+        // 挂在根元素上的伪元素动画不随过渡结束清掉：forwards 的终点会套到下一次过渡的同名伪元素上
+        // （如主题切换时旧画面变成透明、缩回入口），必须手动取消
+        for (const a of played) a.cancel()
         src?.el.removeAttribute(SRC_ATTR)
         if (id !== token) return
         html.removeAttribute(READER_VT_ATTR)
