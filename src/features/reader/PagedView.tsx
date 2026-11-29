@@ -307,6 +307,7 @@ export function PagedView({
           frameClassName="reader-page block flex-none"
           frameStyle={shown ? frameSize(fit, sp.length, shown) : undefined}
           holdSpace={sp.length > 1}
+          enhance={settings.enhance}
           fallback={{ width: `${100 / sp.length}vw`, height: '100dvh' }}
         />
       )

@@ -148,6 +148,33 @@ test('检测失败：整页显示且就绪，未开启处理的页直接就绪',
   assert.equal(cache.pageArea('failed', v), null)
 })
 
+test('整页进框（画质增强）：尺寸已知就给出整张区域，不下载、不读像素；裁边检测完前整页显示', async () => {
+  const cache = areaCache()
+  const v = { crop: false, rtl: false, frame: true }
+  assert.equal(cache.pageArea('plain', v), null, '尺寸未知时先按原图显示')
+  assert.equal(cache.pageReady('plain', v), true)
+  cache.remember('plain')
+  assert.deepEqual({ ...cache.pageArea('plain', v) }, { x: 0, y: 0, width: 900, height: 1300, sourceWidth: 900, sourceHeight: 1300 })
+  assert.equal(cache.loads('plain'), 0)
+  assert.equal(cache.samples, 0)
+  const crop = { crop: true, rtl: false, frame: true }
+  assert.equal(cache.pageArea('framed', crop), null)
+  assert.equal(cache.pageReady('framed', crop), false)
+  await cache.finish()
+  const a = cache.pageArea('framed', crop)
+  assert.ok(a.x > 0 && a.width < 900, '检测完按裁剪区域进框')
+})
+
+test('整页进框：没有白边的页给出整张区域，而不是整页显示', async () => {
+  const cache = areaCache({ failed: true })
+  const v = { crop: true, rtl: false, frame: true }
+  cache.pageArea('blank', v)
+  await cache.finish()
+  assert.equal(cache.pageArea('blank', v), null, '尺寸未知（加载失败）时按原图显示')
+  cache.remember('blank')
+  assert.deepEqual({ ...cache.pageArea('blank', v) }, { x: 0, y: 0, width: 900, height: 1300, sourceWidth: 900, sourceHeight: 1300 })
+})
+
 test('同一页的两半、裁与不裁共用一次下载和一次检测', async () => {
   const cache = areaCache()
   cache.requestPage('kept', { crop: true, rtl: false })

@@ -6,6 +6,7 @@ import * as docs from '../src/api/gql/graphql.ts'
 import { createDemoData } from '../src/features/demo/data.ts'
 import {
   contentBox,
+  enhanceSize,
   filterCss,
   formatPageBookmarks,
   halfBox,
@@ -77,6 +78,21 @@ test('拆分宽页：按阅读方向取先读的一半，并在裁好的范围�
   assert.deepEqual(halfBox(full, 1, true), { left: 0, top: 0, right: 0.5, bottom: 1 })
   const cropped = { left: 0.1, top: 0.05, right: 0.9, bottom: 0.95 }
   assert.deepEqual(halfBox(cropped, 0, false), { left: 0.1, top: 0.05, right: 0.5, bottom: 0.95 })
+})
+
+test('画质增强尺寸：只放大不缩小，超纹理上限或像素上限不处理', () => {
+  const page = { x: 0, y: 0, width: 900, height: 1300, sourceWidth: 900, sourceHeight: 1300 }
+  assert.deepEqual(enhanceSize(page, { width: 1600.4, height: 2311 }, 16384), { width: 1600, height: 2311 })
+  assert.equal(enhanceSize(page, { width: 900, height: 1300 }, 16384), null, '原大')
+  assert.equal(enhanceSize(page, { width: 960, height: 1387 }, 16384), null, '放大不到 1.1 倍')
+  assert.equal(enhanceSize(page, { width: 700, height: 1011 }, 16384), null, '缩小')
+  assert.equal(enhanceSize(page, { width: 0, height: 0 }, 16384), null, '还没量出尺寸')
+  assert.equal(enhanceSize(page, { width: 1600, height: 2311 }, 0), null, '不支持 WebGL2')
+  assert.equal(enhanceSize(page, { width: 1600, height: 2311 }, 2048), null, '输出超过纹理上限')
+  const half = { x: 0, y: 0, width: 800, height: 1100, sourceWidth: 20000, sourceHeight: 1100 }
+  assert.equal(enhanceSize(half, { width: 1600, height: 2200 }, 16384), null, '原图超过纹理上限')
+  const strip = { x: 0, y: 0, width: 720, height: 9000, sourceWidth: 720, sourceHeight: 9000 }
+  assert.equal(enhanceSize(strip, { width: 1600, height: 20000 }, 32768), null, '超过像素上限')
 })
 
 test('图像滤镜：默认不加 filter，各项按顺序拼接并限制范围', () => {

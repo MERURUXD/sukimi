@@ -33,6 +33,8 @@ export interface ReaderSettings {
   crop: boolean
   /** 单页与纵向模式下，把跨页大图拆成两半依次显示 */
   split: boolean
+  /** 画质增强：页面显示得比原图大时，用 Lanczos3 放大并锐化 */
+  enhance: boolean
   /** 图像滤镜：亮度、暖色百分比，灰度、反色 */
   brightness: number
   warmth: number
@@ -79,6 +81,7 @@ export const DEFAULTS: ReaderSettings = {
   keepAwake: true,
   crop: false,
   split: false,
+  enhance: false,
   brightness: 100,
   warmth: 0,
   grayscale: false,
