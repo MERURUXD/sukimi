@@ -173,14 +173,41 @@ function measureBackdropImage(img: HTMLImageElement): BackdropTelemetryGrid | nu
   return measureImageTelemetry(img, { cols: 4, rows: 6, sampleWidth: 48, aspect: img.naturalHeight / img.naturalWidth })
 }
 
+/** 图片里的一块区域（原图像素），对应登记的框 */
+export interface BackdropCrop {
+  frame: RefObject<HTMLElement | null>
+  area: { x: number; y: number; width: number; height: number }
+}
+
+/** 只统计框里露出的那一块：先把这块画到小画布上，格子再映射到框 */
+function measureBackdropArea(img: HTMLImageElement, area: BackdropCrop['area']): BackdropTelemetryGrid | null {
+  if (!img.complete || !img.naturalWidth) return null
+  const aspect = area.height / area.width
+  const canvas = document.createElement('canvas')
+  canvas.width = 48
+  canvas.height = Math.max(1, Math.round(48 * aspect))
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  ctx.drawImage(img, area.x, area.y, area.width, area.height, 0, 0, canvas.width, canvas.height)
+  return measureImageTelemetry(canvas, { cols: 4, rows: 6, sampleWidth: 48, aspect })
+}
+
 /**
  * 图片载入后登记为背景，loadedSrc 为 null 表示尚未载入。
- * 统计跟着元素走，换图时重新登记；阅读页每页一个 Blob 地址，按地址缓存会一直增长。
+ * 统计跟着元素走，换图时重新登记；阅读页每页一个地址，按地址缓存会一直增长。
+ * 图片只露出一块时（阅读器裁白边、拆半页）传 crop：登记外面的框，只统计露出的部分。
  */
-export function useBackdropImage(img: RefObject<HTMLImageElement | null>, loadedSrc: string | null): void {
+export function useBackdropImage(img: RefObject<HTMLImageElement | null>, loadedSrc: string | null, crop?: BackdropCrop): void {
+  const frame = crop?.frame
+  const area = crop?.area
+  const areaKey = area ? `${area.x},${area.y},${area.width},${area.height}` : ''
   useEffect(() => {
     const el = img.current
     if (!el || !loadedSrc) return
+    const target = frame?.current
+    if (area && target) return registerBackdrop(target, () => measureBackdropArea(el, area))
     return registerBackdrop(el, () => measureBackdropImage(el))
-  }, [img, loadedSrc])
+    // area 按数值比较：父组件每次渲染都会给出新的对象
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [img, loadedSrc, frame, areaKey])
 }

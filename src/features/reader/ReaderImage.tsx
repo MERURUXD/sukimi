@@ -1,21 +1,33 @@
 import { ImageOff, LoaderCircle, RotateCw } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useRef, useState, type CSSProperties } from 'react'
 import { useBackdropImage } from '@/components/glass/backdrop'
 import { Glass } from '@/components/glass/Glass'
 import { cn } from '@/lib/cn'
-import { bust, releaseShown, retainShown, retryOriginal } from './pageImage'
+import { pageUrl, retryOriginal } from './pageImage'
+import type { Area } from './pageTools'
 import { t } from '@/i18n'
 
+/** 把整张原图摆在框后面，让 area 那一块正好填满框 */
+const placement = (a: Area): CSSProperties => ({
+  left: `${(-a.x / a.width) * 100}%`,
+  top: `${(-a.y / a.height) * 100}%`,
+  width: `${(a.sourceWidth / a.width) * 100}%`,
+  height: `${(a.sourceHeight / a.height) * 100}%`,
+})
+
 /**
- * 重试先请求原图，成功后才换回图片；旧 Blob 不再用于重试。
- * url 是缓存键，src 是实际显示的地址。
+ * 页面图片。裁白边、拆半页时 area 是要显示的那一块：外面套一个按区域定尺寸、裁掉多余部分的框，图片本身不动。
+ * 不裁时框是 display: contents，不占排版；两种情况 DOM 结构相同，从整页换成裁剪后不会重建图片、不会重新请求。
+ * 重试先请求原图（加参数绕开失败记录），成功后再换上；之后重新挂载也沿用那次的地址。
  */
 export function ReaderImage({
   page,
   url,
-  src,
+  area,
   className,
   style,
+  frameClassName = className,
+  frameStyle = style,
   fallback,
   marks,
   loading,
@@ -24,9 +36,14 @@ export function ReaderImage({
 }: {
   page: number
   url: string
-  src: string
+  /** 要显示的区域；整页显示为 null / undefined */
+  area?: Area | null
+  /** 整页显示时给图片的类名和样式 */
   className: string
   style?: CSSProperties
+  /** 显示一部分时给框的类名和样式；省略则沿用 className / style */
+  frameClassName?: string
+  frameStyle?: CSSProperties
   /** 失败提示占的位置（图片自己的尺寸靠内容撑开，没了图要另给） */
   fallback?: CSSProperties
   /** 给外层定位用的 data-* 标记，图片和失败提示都要带 */
@@ -40,40 +57,20 @@ export function ReaderImage({
   const [retrying, setRetrying] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [loaded, setLoaded] = useState(false)
-  // 重试成功后先显示刚请求到的原图。父组件稍后换成新的 Blob 时再改回去，避免中间一帧还指着刚回收的地址。
-  const [fresh, setFresh] = useState<string | null>(null)
-  const seenBlob = useRef(src.startsWith('blob:') ? src : null)
   const image = useRef<HTMLImageElement | null>(null)
-  useEffect(() => {
-    if (!fresh) {
-      if (src.startsWith('blob:')) seenBlob.current = src
-      return
-    }
-    if (src.startsWith('blob:') && src !== seenBlob.current) setFresh(null)
-  }, [src, fresh])
-  const displaySrc = fresh ?? (src.startsWith('blob:') ? src : bust(src, src === url ? attempt : 0))
-  useBackdropImage(image, loaded && !failed ? displaySrc : null)
-
-  // 挂在文档里的 Blob 不回收。失败提示不占着那张图，回收才不会把重试用的地址一起废掉。
-  useLayoutEffect(() => {
-    if (failed || !displaySrc.startsWith('blob:')) return
-    retainShown(displaySrc)
-    return () => releaseShown(displaySrc)
-  }, [failed, displaySrc])
+  const frame = useRef<HTMLDivElement | null>(null)
+  const src = pageUrl(url)
+  useBackdropImage(image, loaded && !failed ? src : null, area ? { frame, area } : undefined)
 
   const retry = () => {
     if (retrying) return
     setRetrying(true)
-    const next = attempt + 1
-    void retryOriginal(url, next).then((ok) => {
-      if (!ok) {
-        setRetrying(false)
-        return
+    void retryOriginal(url).then((ok) => {
+      if (ok) {
+        setAttempt((n) => n + 1)
+        setLoaded(false)
+        setFailed(false)
       }
-      setAttempt(next)
-      setFresh(bust(url, next))
-      setLoaded(false)
-      setFailed(false)
       setRetrying(false)
     })
   }
@@ -99,7 +96,8 @@ export function ReaderImage({
       </div>
     )
   }
-  const waiting = holdSpace && !loaded
+  // 显示一部分时框自己有尺寸，不需要加载占位
+  const waiting = holdSpace && !loaded && !area
   return (
     <>
       {waiting && (
@@ -112,28 +110,35 @@ export function ReaderImage({
           <LoaderCircle className="size-7 animate-spin" strokeWidth={1.6} />
         </div>
       )}
-      <img
-        {...marks}
-        key={attempt}
-        // 缓存里已有的图挂载时就绪，不闪占位
-        ref={(el) => {
-          image.current = el
-          if (el?.complete && el.naturalWidth) setLoaded(true)
-        }}
-        src={displaySrc}
-        alt={t('reader.image.alt', { n: page + 1 })}
-        loading={loading}
-        decoding="async"
-        draggable={false}
-        onLoad={(e) => {
-          setLoaded(true)
-          onLoad?.(e)
-        }}
-        onError={() => setFailed(true)}
-        // 加载中的图留在文档里继续请求，但不占位、不可见，由上面的占位顶着
-        className={cn(className, waiting && 'pointer-events-none invisible absolute')}
-        style={style}
-      />
+      <div
+        ref={frame}
+        {...(area ? marks : undefined)}
+        className={area ? cn(frameClassName, 'relative overflow-hidden') : 'contents'}
+        style={area ? frameStyle : undefined}
+      >
+        <img
+          {...(area ? undefined : marks)}
+          key={attempt}
+          // 缓存里已有的图挂载时就绪，不闪占位
+          ref={(el) => {
+            image.current = el
+            if (el?.complete && el.naturalWidth) setLoaded(true)
+          }}
+          src={src}
+          alt={t('reader.image.alt', { n: page + 1 })}
+          loading={loading}
+          decoding="async"
+          draggable={false}
+          onLoad={(e) => {
+            setLoaded(true)
+            onLoad?.(e)
+          }}
+          onError={() => setFailed(true)}
+          // 加载中的图留在文档里继续请求，但不占位、不可见，由上面的占位顶着
+          className={area ? 'absolute max-h-none max-w-none' : cn(className, waiting && 'pointer-events-none invisible absolute')}
+          style={area ? placement(area) : style}
+        />
+      </div>
     </>
   )
 }

@@ -348,7 +348,7 @@ test('纵向跳页在图片尺寸变化后保持物理落点，用户滚动后�
   g.cancelAnimationFrame = (id) => frames.delete(id)
   const pages = Array.from({ length: 180 }, (_, i) => `https://example.invalid/jump-${i}.png`)
   const props = {
-    pages, src: (i) => pages[i], splits: () => false, startPage: 30,
+    pages, area: () => null, splits: () => false, startPage: 30,
     settings: { mode: 'vertical', fit: 'original', preload: 2 },
     scrollerRef: scroller, jumpTarget, footer: null,
     onPage() {}, onAspect() {}, onCenter() {}, onScroll() {}, onScrolling() {},
@@ -1099,4 +1099,29 @@ describe('键盘与读屏', { concurrency: 1, timeout: 120_000 }, () => {
       await cleanup()
     }
   })
+})
+
+test('阅读页从整页换成裁剪区域时沿用同一个图片元素，框按区域裁掉多余部分', async () => {
+  const { ReaderImage } = await mod('/src/features/reader/ReaderImage.tsx')
+  const props = { page: 0, url: 'https://example.invalid/crop-page.png', className: 'reader-page block max-h-dvh', style: { maxWidth: '50vw' } }
+  try {
+    await render(createElement(ReaderImage, { ...props, area: null }))
+    const img = host().querySelector('img')
+    assert.equal(img.parentElement.className, 'contents', '整页时框不占排版')
+    assert.match(img.className, /reader-page/)
+    const area = { x: 100, y: 50, width: 400, height: 600, sourceWidth: 900, sourceHeight: 1300 }
+    await act(async () => root.render(createElement(ReaderImage, { ...props, area, frameClassName: 'reader-page block', frameStyle: { width: 400 } })))
+    assert.equal(host().querySelector('img'), img, '换成裁剪区域不重建图片，不会重新请求')
+    const frame = img.parentElement
+    assert.match(frame.className, /reader-page/)
+    assert.match(frame.className, /overflow-hidden/)
+    assert.equal(frame.style.width, '400px')
+    assert.doesNotMatch(img.className, /reader-page/, '滤镜只加在框上')
+    assert.equal(img.style.left, '-25%')
+    assert.equal(img.style.width, '225%')
+    assert.equal(parseFloat(img.style.top).toFixed(3), (-50 / 600 * 100).toFixed(3))
+    assert.equal(parseFloat(img.style.height).toFixed(3), (1300 / 600 * 100).toFixed(3))
+  } finally {
+    await cleanup()
+  }
 })

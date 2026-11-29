@@ -28,7 +28,7 @@ export function ReaderGesturesLab() {
         screen={{ pages: [i] }}
         prevScreen={i > 0 ? { pages: [i - 1] } : undefined}
         nextScreen={i < PAGES.length - 1 ? { pages: [i + 1] } : undefined}
-        src={(n) => PAGES[n]}
+        area={() => null}
         settings={settings}
         onLeft={() => go(dir === 'rtl' ? 1 : -1)}
         onRight={() => go(dir === 'rtl' ? -1 : 1)}
