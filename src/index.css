@@ -1285,6 +1285,7 @@ html:not(:has([data-vt-glass="tabbar-tabs"]))::view-transition-group(nav-tabbar-
    用于截图检查版式而不暴露书库内容（图片完全隐藏，只留封面占位）。
    标了 data-sfw 的区域（白名单来源，见 lib/devSafe.ts）照常显示。 */
 [data-safe] img:not([data-sfw] img),
+[data-safe] .reader-page > canvas:not([data-sfw] canvas),
 [data-safe] .cover-flow:not([data-sfw] .cover-flow) {
   visibility: hidden !important;
 }
