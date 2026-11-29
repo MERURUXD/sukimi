@@ -208,10 +208,15 @@ export function enhanceInto(target: HTMLCanvasElement, source: ImageBitmap, area
   } catch {
     return false
   } finally {
-    // 源图纹理不留着：下一页总会重新上传，空着少占一整页显存
+    // 结果已拷进每页自己的画布，共用的纹理和画布缩回 1×1：下一页总会按自己的尺寸重新分配，
+    // 不缩回去的话离开阅读器后仍占着一整屏的显存和内存（4K 屏约 70MB）
     if (!gl.isContextLost()) {
-      gl.bindTexture(gl.TEXTURE_2D, s.srcTex)
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+      for (const tex of [s.srcTex, s.midTex]) {
+        gl.bindTexture(gl.TEXTURE_2D, tex)
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+      }
     }
+    canvas.width = 1
+    canvas.height = 1
   }
 }

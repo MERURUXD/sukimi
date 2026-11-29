@@ -55,7 +55,9 @@ export function useEnhance(canvas: RefObject<HTMLCanvasElement | null>, image: R
     let timer = 0
     let job: (() => Promise<void>) | undefined
     let shown = { width: 0, height: 0 }
+    // data-enhanced 让下面的原图透明（index.css）：两层都可见时半透明的地方会叠成更不透明
     const clear = () => {
+      delete el.dataset.enhanced
       el.width = 0
       el.height = 0
     }
@@ -71,7 +73,8 @@ export function useEnhance(canvas: RefObject<HTMLCanvasElement | null>, image: R
       }
       const done = enhanceInto(el, bitmap, area, out.width, out.height)
       bitmap.close()
-      if (!done) clear()
+      if (done) el.dataset.enhanced = ''
+      else clear()
     }
     const schedule = () => {
       dequeue(job)
