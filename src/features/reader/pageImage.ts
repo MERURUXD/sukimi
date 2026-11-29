@@ -14,6 +14,8 @@ export interface Variant {
   /** 拆分宽页时显示哪一半；不拆为 undefined */
   half?: Half
   rtl: boolean
+  /** 整页也放进框里显示：画质增强的画布要叠在框里 */
+  frame?: boolean
 }
 
 /** 检测白边时先缩到这么宽，几毫秒就能扫完 */
@@ -144,7 +146,7 @@ export function requestPage(url: string, v: Variant) {
  * start = false：离当前页还远，只看有没有现成结果，不开始检测。
  */
 export function pageArea(url: string, v: Variant, start = true): Area | null | undefined {
-  if (!v.crop && v.half === undefined) return null
+  if (!v.crop && v.half === undefined && !v.frame) return null
   let box: Box = FULL
   if (v.crop) {
     if (!boxes.has(url)) {
@@ -154,9 +156,9 @@ export function pageArea(url: string, v: Variant, start = true): Area | null | u
     box = boxes.get(url) ?? FULL
   }
   if (v.half !== undefined) box = halfBox(box, v.half, v.rtl)
-  if (box === FULL) return null
+  if (box === FULL && !v.frame) return null
   const size = pixelSizeOf(url)
-  // 拆半页要先知道原图尺寸才能定框；只裁白边时检测已经记下了尺寸
+  // 拆半页要先知道原图尺寸才能定框；只裁白边时检测已经记下了尺寸；整页进框在加载完之前先按原图显示
   if (!size) return v.half === undefined ? null : undefined
   return areaOf(box, size.width, size.height)
 }

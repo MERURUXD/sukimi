@@ -45,6 +45,8 @@ export default {
     cropHint: 'White or black borders; not in Webtoon',
     split: 'Split spreads',
     splitHint: 'Wide spreads become two pages',
+    enhanceHint: 'Sharper upscaling when pages are enlarged',
+    enhanceWarn: "This browser doesn't support WebGL2, so pages are shown as is",
     remember: 'Remember per title',
     rememberDesc: 'Saved on the server, synced across devices',
     rememberCount_one: 'Separate settings remembered for {{n}} title',

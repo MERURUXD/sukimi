@@ -43,6 +43,8 @@ export default {
     cropHint: '白边黑边都裁，Webtoon 除外',
     split: '拆分双页',
     splitHint: '跨页大图拆成两页',
+    enhanceHint: '页面放大显示时锐化，减轻模糊',
+    enhanceWarn: '当前浏览器不支持 WebGL2，页面将按原图显示',
     remember: '按漫画记住',
     rememberDesc: '存在服务端，跨设备同步',
     rememberCount: '已记住 {{n}} 部漫画的单独设置',

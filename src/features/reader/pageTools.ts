@@ -115,6 +115,24 @@ export function areaOf(box: Box, sourceWidth: number, sourceHeight: number): Are
   }
 }
 
+/** 显示像素至少比原图区域大这么多才增强；接近原大时浏览器自己缩放就够了 */
+const ENHANCE_MIN_SCALE = 1.1
+/** 增强输出的像素上限（约 4K 屏一整屏）：每页都要占同样大的显存和内存 */
+const ENHANCE_MAX_PIXELS = 3840 * 2400
+
+/**
+ * 画质增强的输出尺寸（设备像素），不值得或做不了时返回 null：
+ * 只放大不缩小；原图或输出超过显卡纹理边长上限、输出超过像素上限都不处理，按原图显示。
+ */
+export function enhanceSize(area: Area, shown: { width: number; height: number }, maxTexture: number) {
+  const width = Math.round(shown.width)
+  const height = Math.round(shown.height)
+  if (width < area.width * ENHANCE_MIN_SCALE || height < area.height * ENHANCE_MIN_SCALE) return null
+  if (Math.max(area.sourceWidth, area.sourceHeight, width, height) > maxTexture) return null
+  if (width * height > ENHANCE_MAX_PIXELS) return null
+  return { width, height }
+}
+
 /** 拆分后一半的宽高比；未知时返回 undefined */
 export const halfAspect = (aspect: number | undefined) => (aspect === undefined ? undefined : aspect / 2)
 

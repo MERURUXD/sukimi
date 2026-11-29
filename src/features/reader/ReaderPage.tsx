@@ -352,7 +352,8 @@ function ReaderSession({
   // Webtoon 是无缝长条，裁边会让接缝错开；双页模式的宽页本来就独占一屏，不拆
   const cropOn = settings.crop && settings.mode !== 'webtoon'
   const splitOn = settings.split && (settings.mode === 'vertical' || (paged && !double))
-  const variant = (h?: Half): Variant => ({ crop: cropOn, half: h, rtl })
+  // 画质增强的画布叠在框里，整页也走框
+  const variant = (h?: Half): Variant => ({ crop: cropOn, half: h, rtl, frame: settings.enhance })
   const splits = (i: number) => splitOn && (aspects[i] ?? 0) > WIDE
   // 只为当前页附近（预加载范围内，含上一屏）的页开始检测白边；纵向模式视口外只有占位，不在这里启动
   const areaAt = (i: number, h?: Half) => pageArea(pages[i], variant(h), Math.abs(i - page) <= settings.preload + 1)

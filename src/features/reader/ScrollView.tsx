@@ -72,6 +72,8 @@ export function ScrollView({
   countRef.current = entries.length
   const startSlot = Math.max(0, entries.findIndex((e) => e.i === startPage))
   const [range, setRange] = useState(() => aroundSlot(startSlot, entries.length, settings.preload + 1))
+  // 画质增强只给视口上下各一屏内的页：预加载的页再多开几张整屏画布太占内存
+  const [near, setNear] = useState(() => aroundSlot(startSlot, entries.length, 1))
 
   useLayoutEffect(() => {
     jumpTarget.current = startPage
@@ -105,6 +107,7 @@ export function ScrollView({
       if (!hit) return
       const next = padRange(hit, settings.preload, boxes.length)
       setRange((prev) => (prev.start === next.start && prev.end === next.end ? prev : next))
+      setNear((prev) => (prev.start === hit.start && prev.end === hit.end ? prev : hit))
     }
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(measure)
@@ -217,6 +220,7 @@ export function ScrollView({
                   url={url}
                   area={shown}
                   loading="eager"
+                  enhance={settings.enhance && index >= near.start && index <= near.end}
                   onLoad={(e) => {
                     rememberAspect(url, e.currentTarget)
                     onAspect()

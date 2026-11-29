@@ -7,6 +7,7 @@ import { Seg } from '@/components/ui/Seg'
 import { Switch } from '@/components/ui/Switch'
 import { spring } from '@/design/motion'
 import { cn } from '@/lib/cn'
+import { enhanceSupported } from './enhance'
 import { MODE_ICON } from './ReaderChrome'
 import { DEVICE_LABEL } from './remote'
 import { BGS, DEFAULTS, FITS, MODES, TAP_ZONES, deviceKind, useReaderStore, type ReaderSettings } from './settings'
@@ -233,6 +234,10 @@ export function SettingsPanel({
                 <Switch on={settings.split} onChange={(split) => set({ split })} label={t('reader.panel.split')} />
               </Row>
               <Hint>{t('reader.panel.splitHint')}</Hint>
+              <Row label={t('reader.panel.enhance')}>
+                <Switch on={settings.enhance} onChange={(enhance) => set({ enhance })} label={t('reader.panel.enhance')} />
+              </Row>
+              <Hint>{settings.enhance && !enhanceSupported() ? t('reader.panel.enhanceUnsupported') : t('reader.panel.enhanceHint')}</Hint>
             </div>
 
             <div>

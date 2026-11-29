@@ -5,6 +5,7 @@ import { Glass } from '@/components/glass/Glass'
 import { cn } from '@/lib/cn'
 import { pageUrl, retryOriginal } from './pageImage'
 import type { Area } from './pageTools'
+import { useEnhance } from './useEnhance'
 import { t } from '@/i18n'
 
 /** 把整张原图摆在框后面，让 area 那一块正好填满框 */
@@ -32,6 +33,7 @@ export function ReaderImage({
   marks,
   loading,
   holdSpace,
+  enhance,
   onLoad,
 }: {
   page: number
@@ -51,6 +53,8 @@ export function ReaderImage({
   loading?: 'eager' | 'lazy'
   /** 没加载完时按 fallback 的尺寸占住位置并显示加载提示：双页并排时，另一页不会因为宽度为 0 被挤到中间 */
   holdSpace?: boolean
+  /** 画质增强：显示得比原图大时，在框里叠一块增强后的画布。整页也要以 area 给出，才有框可叠 */
+  enhance?: boolean
   onLoad?: (e: React.SyntheticEvent<HTMLImageElement>) => void
 }) {
   const [failed, setFailed] = useState(false)
@@ -59,8 +63,12 @@ export function ReaderImage({
   const [loaded, setLoaded] = useState(false)
   const image = useRef<HTMLImageElement | null>(null)
   const frame = useRef<HTMLDivElement | null>(null)
+  const layer = useRef<HTMLCanvasElement | null>(null)
   const src = pageUrl(url)
-  useBackdropImage(image, loaded && !failed ? src : null, area ? { frame, area } : undefined)
+  const ready = loaded && !failed ? src : null
+  const enhanced = !!enhance && !!area && !!ready
+  useBackdropImage(image, ready, area ? { frame, area } : undefined)
+  useEnhance(layer, image, area, enhanced ? `${src}#${attempt}` : null)
 
   const retry = () => {
     if (retrying) return
@@ -138,6 +146,8 @@ export function ReaderImage({
           className={area ? 'absolute max-h-none max-w-none' : cn(className, waiting && 'pointer-events-none invisible absolute')}
           style={area ? placement(area) : style}
         />
+        {/* 盖在原图上，不接收指针：长按、右键保存的仍是原图 */}
+        {enhanced && <canvas ref={layer} aria-hidden className="pointer-events-none absolute inset-0 size-full" />}
       </div>
     </>
   )

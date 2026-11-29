@@ -4,6 +4,7 @@ import { useAuth } from '@/api/auth'
 import { confirm } from '@/components/ui/Confirm'
 import { toast, toastError } from '@/components/ui/toast'
 import { ClearReaderMeta, ReaderMetaIndex } from '@/features/reader/queries'
+import { enhanceSupported } from '@/features/reader/enhance'
 import { DEVICE_LABEL, READER_META_PREFIX, hasReaderMeta } from '@/features/reader/remote'
 import { BGS, DEFAULTS, FITS, MODES, TAP_ZONES, deviceKind, settleReaderWrites, uncacheReaderMeta, useMigrateReaderPrefs, useReaderStore } from '@/features/reader/settings'
 import { wakeLockSupported } from '@/features/reader/wakeLock'
@@ -123,6 +124,9 @@ export function ReaderDefaults() {
         </Row>
         <Row label={t('cfg.reader.split')} hint={t('cfg.reader.splitHint')}>
           <Switch on={d.split} onChange={(split) => set({ split })} label={t('cfg.reader.split')} />
+        </Row>
+        <Row label={t('reader.panel.enhance')} hint={t('cfg.reader.enhanceHint')} warn={d.enhance && !enhanceSupported() ? t('cfg.reader.enhanceWarn') : undefined}>
+          <Switch on={d.enhance} onChange={(enhance) => set({ enhance })} label={t('reader.panel.enhance')} />
         </Row>
       </Section>
 
