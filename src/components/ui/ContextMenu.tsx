@@ -12,7 +12,6 @@ import {
 import { createPortal } from 'react-dom'
 import {
   clamp,
-  createGlassOverlayRenderer,
   interpolateCssGlassSurfaceToMaterial,
   resolveOpticalMaterial,
   type BackdropVeilOptics,
@@ -20,6 +19,7 @@ import {
   type IGlassOverlayRenderer,
   type Rect,
 } from '@sessile/core'
+import { createGlassOverlayRenderer } from '@sessile/core/overlay'
 import { cancelAnimationFrameSafe, scheduleAnimationFrame, supportsSvgBackdropRefraction } from '@sessile/dom'
 import {
   POPOVER_MORPH_DEFAULTS,

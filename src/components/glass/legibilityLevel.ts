@@ -1,4 +1,4 @@
-import { LEGIBILITY_POLICIES, type LegibilityTier } from '@sessile/core'
+import { LEGIBILITY_POLICIES, type LegibilityTier } from '@sessile/core/legibility'
 import type { AdaptiveTintLevel } from '@/design/settings'
 
 const ORDER: readonly LegibilityTier[] = ['clear', 'regular', 'legible']

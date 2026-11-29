@@ -7,6 +7,7 @@
  * 只有进入视口附近的区域才放进探针：书库一屏外可能有上百张封面，每次取样都要逐个量位置。
  * 没有玻璃开着可读性时（设置默认关闭）只记下登记，不观察、不取样。
  */
+import type { Rect } from '@sessile/core'
 import {
   linearToSrgb,
   relativeLuminance,
@@ -14,9 +15,8 @@ import {
   type BackdropTelemetry,
   type BackdropTelemetryAccumulator,
   type BackdropTelemetryGrid,
-  type Rect,
-} from '@sessile/core'
-import { createRegionProbe, measureImageTelemetry, type BackdropProbe, type RegionProbe } from '@sessile/dom'
+} from '@sessile/core/legibility'
+import { createRegionProbe, measureImageTelemetry, type BackdropProbe, type RegionProbe } from '@sessile/dom/legibility'
 import { useEffect, type RefObject } from 'react'
 import type { Rgb, Swatch } from '@/lib/palette'
 
