@@ -1,5 +1,6 @@
 import { AnimatePresence, usePresence, useReducedMotion } from 'motion/react'
 import {
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -34,6 +35,7 @@ import {
   type PopoverPanelConfig,
 } from '@sessile/presets'
 import { GlassScroll, MotionGlass } from '@/components/glass/Glass'
+import { MovingGlassBackdrop } from '@/components/glass/MovingGlassBackdrop'
 import { borderBoxSize, getGlassSurface } from '@/components/glass/surface'
 import {
   applyMorphBackdropLayers,
@@ -47,7 +49,7 @@ import {
 } from '@/components/glass/morph/hybridSurface'
 import { MorphRefractFilter, type MorphRefractFilterHandle } from '@/components/glass/morph/refractFilter'
 import { supportsSvgBackdropRefraction } from '@sessile/dom'
-import { GLASS_REFRACT_SCALE_MULTIPLIER, useGlassTuning } from '@/design/glassTuning'
+import { GLASS_REFRACT_SCALE_MULTIPLIER, resolveGlassDispersion, useGlassTuning } from '@/design/glassTuning'
 import { useAppearance } from '@/design/settings'
 import { cn } from '@/lib/cn'
 
@@ -1043,7 +1045,9 @@ function MorphPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPresent])
 
-  const canUseMorphRefract = !reduced && glassMode === 'refract' && refractSupported
+  const moving = useContext(MovingGlassBackdrop)
+  const canUseMorphRefract = !reduced && glassMode === 'refract' && refractSupported && moving !== 'suspend'
+  const morphDispersion = resolveGlassDispersion(tuning)
 
   return (
     <>
@@ -1100,7 +1104,9 @@ function MorphPanel({
           id={morphFilterId}
           bezel={tuning.bezel}
           strength={tuning.strength}
-          dispersion={tuning.dispersion}
+          dispersion={moving ? 0 : morphDispersion.dispersion}
+          abbeNumber={moving ? 0 : morphDispersion.abbeNumber}
+          rimReflection={moving ? 0 : tuning.rimReflection}
           scaleMultiplier={GLASS_REFRACT_SCALE_MULTIPLIER}
           profile={tuning.profile}
           ior={tuning.ior}

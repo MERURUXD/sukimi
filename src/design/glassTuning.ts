@@ -20,6 +20,10 @@ export interface GlassTuning {
   profile: RefractionProfileName
   /** 色散（px）：0 = 关闭 */
   dispersion: number
+  /** 阿贝数（V_d）：0 = 关闭物理色散（使用线性色散）；正值启用 Cauchy / 阿贝数物理色散 */
+  abbeNumber: number
+  /** 镜缘环境反射（0–1）：0 = 关闭，正值让玻璃倒角实时映出周围背景色 */
+  rimReflection: number
   /** 背景模糊（px）：普通 / 浮在内容上的密集条 */
   blur: number
   denseBlur: number
@@ -33,7 +37,19 @@ export type GlassTheme = 'light' | 'dark'
 export type GlassPreset = 'clear' | 'prism'
 export type GlassNumericKey = Exclude<keyof GlassTuning, 'profile'>
 
-export const GLASS_PROFILES: readonly RefractionProfileName[] = ['squircle', 'circle', 'parabolic', 'lip']
+export const GLASS_PROFILES: readonly RefractionProfileName[] = ['squircle', 'c2-squircle', 'circle', 'parabolic', 'lip']
+
+export const DEFAULT_ABBE_NUMBER = 24
+export const ABBE_NUMBER_RANGE = { min: 10, max: 70, step: 1 } as const
+
+/** 按当前色散模式解析传给 Sessile 的线性色散与阿贝数：启用物理色散时屏蔽线性偏移，避免双重叠加。 */
+export function resolveGlassDispersion(
+  tuning: Pick<GlassTuning, 'dispersion' | 'abbeNumber'>,
+): { dispersion: number; abbeNumber: number } {
+  return tuning.abbeNumber > 0
+    ? { dispersion: 0, abbeNumber: tuning.abbeNumber }
+    : { dispersion: tuning.dispersion, abbeNumber: 0 }
+}
 
 /**
  * Snell 几何光学与防折返钳位（caustics: false）下，squircle 截面在 ior=1.5、strength=1.32 时
@@ -49,6 +65,8 @@ export const GLASS_DEFAULTS: GlassTuning = {
   profile: 'squircle',
   // 在约 20px 宽的透镜带上接近 Lumno 的 ±15%，保留滑块原有的固定偏移单位。
   dispersion: 8,
+  abbeNumber: 0,
+  rimReflection: 0.3,
   blur: 2,
   denseBlur: 2,
   tint: 20,
@@ -62,6 +80,8 @@ export const PRISM_GLASS_DEFAULTS: GlassTuning = {
   ior: 1.65,
   profile: 'squircle',
   dispersion: 0,
+  abbeNumber: 0,
+  rimReflection: 0.3,
   blur: 3,
   denseBlur: 12,
   tint: 40,
@@ -93,6 +113,7 @@ export const GLASS_PARAMS: { key: GlassNumericKey; label: string; min: number; m
   { key: 'strength', label: t('misc.glass.strength'), min: 0, max: 2, step: 0.01 },
   { key: 'ior', label: t('misc.glass.ior'), min: 1, max: 2.2, step: 0.05, hint: t('misc.glass.iorHint') },
   { key: 'dispersion', label: t('misc.glass.dispersion'), min: 0, max: 8, step: 0.5, hint: t('misc.glass.dispersionHint') },
+  { key: 'rimReflection', label: t('misc.glass.rimReflection'), min: 0, max: 1, step: 0.05, hint: t('misc.glass.rimReflectionHint') },
   { key: 'blur', label: t('misc.glass.blur'), min: 0, max: 30, step: 1 },
   { key: 'denseBlur', label: t('misc.glass.denseBlur'), min: 0, max: 30, step: 1, hint: t('misc.glass.denseBlurHint') },
   { key: 'tint', label: t('misc.glass.tint'), min: 0, max: 100, step: 5 },
@@ -112,8 +133,16 @@ function normalizeProfile(saved: LegacyGlassProfile | undefined, theme: GlassThe
   for (const { key } of GLASS_PARAMS) {
     const value = source?.[key]
     if (typeof value === 'number' && Number.isFinite(value)) {
-      profile[key] = key === 'ior' ? Math.max(1, value) : value
+      if (key === 'ior') profile[key] = Math.max(1, value)
+      else if (key === 'rimReflection') profile[key] = Math.min(1, Math.max(0, value))
+      else profile[key] = value
     }
+  }
+  if (typeof source?.abbeNumber === 'number' && Number.isFinite(source.abbeNumber)) {
+    profile.abbeNumber =
+      source.abbeNumber <= 0
+        ? 0
+        : Math.min(ABBE_NUMBER_RANGE.max, Math.max(ABBE_NUMBER_RANGE.min, source.abbeNumber))
   }
   if (source?.profile && (GLASS_PROFILES as readonly string[]).includes(source.profile)) {
     profile.profile = source.profile

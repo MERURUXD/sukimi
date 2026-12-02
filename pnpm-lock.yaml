@@ -18,17 +18,17 @@ importers:
         specifier: ^5.3.0
         version: 5.3.0
       '@sessile/core':
-        specifier: ^0.4.0
-        version: 0.4.0
+        specifier: ^0.5.0
+        version: 0.5.0
       '@sessile/dom':
-        specifier: ^0.4.0
-        version: 0.4.0
+        specifier: ^0.5.0
+        version: 0.5.0
       '@sessile/presets':
-        specifier: ^0.4.0
-        version: 0.4.0
+        specifier: ^0.5.0
+        version: 0.5.0
       '@sessile/react':
-        specifier: ^0.4.0
-        version: 0.4.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: ^0.5.0
+        version: 0.5.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-virtual':
         specifier: ^3.14.28
         version: 3.14.28(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1017,17 +1017,17 @@ packages:
   '@rolldown/pluginutils@1.1.0':
     resolution: {integrity: sha512-K+NU2HDCEem4sClgHH4ZZXwdJeNFkJo+hRk479DIwdIviAPN2hFJH1KHHwg8CxHQXvi0M5XY4deTXINfIiSG6w==}
 
-  '@sessile/core@0.4.0':
-    resolution: {integrity: sha512-A5OquDhG0/fqXtO5ffQNReKuJvjmmYlHq2Jeg0AooxG+6C9/304HYdPo7xBVt7LdwupKqBWtnlHh0kEv//LXIw==}
+  '@sessile/core@0.5.0':
+    resolution: {integrity: sha512-4joJKw6OTMER3B8xNbqSDQS7DcTMI+2x54bUKPvfL+qM+vtXJHKihvts+VslmnY8B32JJdFBpow23BMaQUpEyQ==}
 
-  '@sessile/dom@0.4.0':
-    resolution: {integrity: sha512-julXF/GAEaw7L2QwH4TA1uYGrU1uQZr/TrxHSjwgxRYsxt2/UOMtZoQyXkrXFE7Ssy4Y2LwfWujvzIrQjR+YHA==}
+  '@sessile/dom@0.5.0':
+    resolution: {integrity: sha512-eE2f+LfJjFk34BrbXhjYDxTdmAoEDW5k1iCIxJps+pN4+XjgaSO6fwRQnrLmZU8/MzVA1k6b1MhirGg6JrSsnQ==}
 
-  '@sessile/presets@0.4.0':
-    resolution: {integrity: sha512-BqvW/O7cHugNeFmjHP5aC4YF/1lCpwXftxxTIzq9z83R/kv8VIQCHVeIliWtZal/eRNtA5NJ5buAvh46Gk1NaQ==}
+  '@sessile/presets@0.5.0':
+    resolution: {integrity: sha512-T93i1+LIeeao/Pu90wNhZYF7L3mVXCvMf8Dc7eE+uWOQ+0jrc8f8PL9MD0S4yAmo0BFgIbD90kp/9p6eqcU9fA==}
 
-  '@sessile/react@0.4.0':
-    resolution: {integrity: sha512-BG1JY1d2VN/UHbald9myF5CVQaQlM1Vppc2WGrxSEN0eE56kMsWdfTK6Bi5QkB3yxKuKEPKL4AD+PNDGXChnnA==}
+  '@sessile/react@0.5.0':
+    resolution: {integrity: sha512-28ZKq/9CTqaEyDKRuoFXzcXAg6UIDEM9svpgitjtLJFc8sBbJ/awfjFP5BFjvPi2S1xW8Pc4UuqbJlfRPfN7EQ==}
     peerDependencies:
       react: '>=19.0.0'
       react-dom: '>=19.0.0'
@@ -3271,20 +3271,20 @@ snapshots:
 
   '@rolldown/pluginutils@1.1.0': {}
 
-  '@sessile/core@0.4.0': {}
+  '@sessile/core@0.5.0': {}
 
-  '@sessile/dom@0.4.0':
+  '@sessile/dom@0.5.0':
     dependencies:
-      '@sessile/core': 0.4.0
+      '@sessile/core': 0.5.0
 
-  '@sessile/presets@0.4.0':
+  '@sessile/presets@0.5.0':
     dependencies:
-      '@sessile/core': 0.4.0
+      '@sessile/core': 0.5.0
 
-  '@sessile/react@0.4.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@sessile/react@0.5.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@sessile/core': 0.4.0
-      '@sessile/dom': 0.4.0
+      '@sessile/core': 0.5.0
+      '@sessile/dom': 0.5.0
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
