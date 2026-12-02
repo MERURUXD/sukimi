@@ -258,6 +258,8 @@ export function useGlassSurface(host: RefObject<HTMLElement | null>, o: GlassSur
 
     function draw(force: boolean, measure: boolean) {
       if (!el || !resting) return
+      const opts = optionsRef.current
+      const rKey = refractionKeyOf(opts.refraction)
       let box = lastBox
       let radius = lastRadius
       if (measure || !box) {
@@ -276,17 +278,15 @@ export function useGlassSurface(host: RefObject<HTMLElement | null>, o: GlassSur
         const bt = parseFloat(cs.borderTopWidth) || 0
         radius = Math.min(parseFloat(cs.borderTopLeftRadius) || 0, Math.min(w, h) / 2)
         const geom = `${w}|${h}|${bl}|${bt}|${radius}`
-        const rKey = refractionKeyOf(optionsRef.current.refraction)
         if (!force && hasDrawn && geom === drawnGeom && rKey === appliedRefractionKey) return
         // 子层以内边距盒为原点，宿主边框盒左上角在 (-border)
         box = { x: -bl, y: -bt, width: w, height: h }
         drawnGeom = geom
         lastBox = box
         lastRadius = radius
+      } else if (!force && hasDrawn && rKey === appliedRefractionKey) {
+        return
       }
-      const opts = optionsRef.current
-      const rKey = refractionKeyOf(opts.refraction)
-      if (!force && hasDrawn && rKey === appliedRefractionKey) return
       const field: GlassFieldState = {
         primitives: [{ id: 'glass', center: { x: box.x + box.width / 2, y: box.y + box.height / 2 }, size: { width: box.width, height: box.height }, radius }],
         blendK: 0,
@@ -319,6 +319,7 @@ export function useGlassSurface(host: RefObject<HTMLElement | null>, o: GlassSur
         if (hasDrawn) {
           hasDrawn = false
           drawnGeom = ''
+          lastBox = null
           controller.clear()
         }
         return

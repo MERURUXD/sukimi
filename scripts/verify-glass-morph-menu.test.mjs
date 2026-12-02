@@ -1353,6 +1353,7 @@ test('Glass surface lifecycle & backdropMotion: avoids duplicate mount refresh, 
   let csCalls = 0
   let sessileAttrWrites = 0
   let renderCalls = 0
+  let lastRenderedFrame = null
   let legibilitySets = 0
   let size = { width: 120, height: 44 }
   let resizeCb = null
@@ -1411,6 +1412,7 @@ test('Glass surface lifecycle & backdropMotion: avoids duplicate mount refresh, 
     }
     render(frame) {
       this.lastFrame = frame
+      lastRenderedFrame = frame
       renderCalls++
     }
     clear() { this.lastFrame = null }
@@ -1467,10 +1469,15 @@ test('Glass surface lifecycle & backdropMotion: avoids duplicate mount refresh, 
     assert.equal(sessileAttrWrites, 1, 'initial mount should set data-sessile once after reading resting CSS')
     assert.equal(legibilitySets, 0, 'disabled legibility should not invoke setLegibility on mount')
 
-    // 2. Identical initial ResizeObserver callback should be a no-op
+    // 2. Identical initial ResizeObserver callback should be a no-op, while a real size change must redraw
     const csAfterMount = csCalls
     resizeCb?.({ width: 120, height: 44 })
     assert.equal(renderCalls, 1, 'initial ResizeObserver with same geometry should skip redundant render')
+    size = { width: 240, height: 44 }
+    resizeCb?.({ width: 240, height: 44 })
+    assert.equal(renderCalls, 2, 'visible host resize with unchanged refraction options must redraw')
+    assert.deepEqual(lastRenderedFrame?.refractBounds, { x: -1, y: -1, width: 240, height: 44 })
+    assert.deepEqual(lastRenderedFrame?.field?.primitives?.[0]?.size, { width: 240, height: 44 })
 
     // 3. Motion downgrade (dispersion 8 -> 0) should reuse cached resting material & geometry without getComputedStyle or data-sessile toggles
     csCalls = 0
@@ -1478,7 +1485,7 @@ test('Glass surface lifecycle & backdropMotion: avoids duplicate mount refresh, 
     await act(async () => {
       root.render(createElement(Harness, { opts: { ...baseOpts, refraction: { ...baseOpts.refraction, dispersion: 0 } } }))
     })
-    assert.equal(renderCalls, 2, 'refraction change should trigger one lightweight render')
+    assert.equal(renderCalls, 3, 'refraction change should trigger one lightweight render')
     assert.equal(csCalls, 0, 'refraction-only update should reuse cached geometry without getComputedStyle')
     assert.equal(sessileAttrWrites, 0, 'refraction-only update should not toggle data-sessile')
 
