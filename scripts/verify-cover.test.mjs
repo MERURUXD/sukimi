@@ -31,6 +31,7 @@ function cover({ isDemo = false, isDevLab = false, recentlyApplied = false } = {
         tokenRecentlyApplied: () => recentlyApplied,
         refreshAccessToken: () => assert.fail('首屏渲染不应另行续期'),
       }
+      if (name === '@/api/userContext') return { resetOnUserContext() {} }
       if (name === '@/lib/coverVisibility') return { onCoverVisibility() {} }
       if (name === '@/components/glass/backdrop') return { useBackdropImage() {} }
       if (name === './CoverSkeleton') return { CoverSkeleton: () => createElement('span', { 'data-placeholder': true }) }
@@ -288,6 +289,7 @@ test('CoverImg 刚写好 Cookie 时若仍收到迟到的 401/错误，重试一�
         tokenRecentlyApplied: () => recentlyApplied,
         refreshAccessToken: () => { refreshCalled++; return Promise.resolve('unused') },
       }
+      if (name === '@/api/userContext') return { resetOnUserContext() {} }
       if (name === '@/lib/coverVisibility') return { onCoverVisibility() {} }
       if (name === '@/components/glass/backdrop') return { useBackdropImage() {} }
       if (name === './CoverSkeleton') return { CoverSkeleton: () => createElement('span', { 'data-placeholder': true }) }
@@ -343,6 +345,7 @@ test('CoverImg 挂载后很快载入的封面（磁盘缓存）直接显示，�
 
   let now = 0
   let observed = 0
+  let resetUser = () => {}
   const exports = {}
   runInNewContext(code, {
     exports,
@@ -355,6 +358,7 @@ test('CoverImg 挂载后很快载入的封面（磁盘缓存）直接显示，�
         tokenRecentlyApplied: () => false,
         refreshAccessToken: () => Promise.resolve('unused'),
       }
+      if (name === '@/api/userContext') return { resetOnUserContext(fn) { resetUser = fn } }
       // 慢载入走可见性判断，这里当作在屏内
       if (name === '@/lib/coverVisibility') return { onCoverVisibility(_image, callback) { observed++; callback(true); return () => {} } }
       if (name === '@/components/glass/backdrop') return { useBackdropImage() {} }
@@ -380,6 +384,24 @@ test('CoverImg 挂载后很快载入的封面（磁盘缓存）直接显示，�
     assert.equal(rootEl.querySelector('[data-placeholder]'), null)
     assert.equal(await mountAndLoad('/fictional-slow.jpg', 800), 'fade', '等了一阵才载入的在屏内渐显')
     assert.equal(observed, 1)
+
+    // 模拟从详情页返回书库：同会话已载入过的封面重挂载后，即使 load 超过 100ms 才送达也不闪骨架、不补渐显
+    now = 3000
+    await act(async () => { root.render(createElement(exports.CoverImg, { key: 'remount-cached', src: '/fictional-cached.jpg' })) })
+    const remountImg = rootEl.querySelector('img')
+    assert.equal(remountImg.dataset.cover, 'done', '已载入过的封面重挂载首帧直接显示，不再闪骨架')
+    assert.equal(remountImg.getAttribute('decoding'), 'auto')
+    assert.equal(rootEl.querySelector('[data-placeholder]'), null)
+    now += 250
+    await act(async () => { remountImg.dispatchEvent(new dom.window.Event('load')) })
+    assert.equal(rootEl.querySelector('img').dataset.cover, 'done', '已载入过的封面延迟 load 也不回退渐显')
+    assert.equal(observed, 1)
+
+    // 切换账号重置上下文后，已载入封面记录清空，不再跨账号复用
+    resetUser()
+    now = 4000
+    await act(async () => { root.render(createElement(exports.CoverImg, { key: 'after-switch', src: '/fictional-cached.jpg' })) })
+    assert.equal(rootEl.querySelector('img').dataset.cover, 'loading')
   } finally {
     await act(async () => { root.unmount() })
     dom.window.close()

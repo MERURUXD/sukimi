@@ -65,12 +65,16 @@ function textHeight(d: TileDisplay, compact: boolean) {
 const GAP_X = 20
 const GAP_Y = 26
 
+let lastGridBox: { vw: number; width: number; top: number } | null = null
+
 /** 容器宽度与它在文档里的纵向位置（虚拟列表的 scrollMargin） */
 function useBox() {
   const ref = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(0)
-  const [top, setTop] = useState(0)
-  const measuredTop = useRef(0)
+  // 复用同视口宽度下的上次测量值：从详情页返回书库首帧即可直接挂载视口内的封面格子，避免先画空网格再二次提交
+  const initial = typeof window !== 'undefined' && lastGridBox && lastGridBox.vw === window.innerWidth ? lastGridBox : null
+  const [width, setWidth] = useState(initial?.width ?? 0)
+  const [top, setTop] = useState(initial?.top ?? 0)
+  const measuredTop = useRef(initial?.top ?? 0)
   const measureTop = () => {
     const el = ref.current
     if (!el) return
@@ -79,20 +83,25 @@ function useBox() {
       measuredTop.current = t
       setTop(t)
     }
+    if (lastGridBox) lastGridBox = { ...lastGridBox, vw: window.innerWidth, top: measuredTop.current }
   }
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
+    const updateWidth = (w: number) => {
+      if (w > 0) lastGridBox = { vw: window.innerWidth, width: w, top: measuredTop.current }
+      setWidth(w)
+    }
     const ro = new ResizeObserver((entries) => {
       const own = entries.find((e) => e.target === el)
-      if (own) setWidth(own.contentRect.width)
+      if (own) updateWidth(own.contentRect.width)
       measureTop()
     })
     ro.observe(el)
     // 字体加载、上方工具栏换行也会移动网格，不能只等父组件重新渲染才校正。
     const page = el.closest('main')
     if (page) ro.observe(page)
-    setWidth(el.getBoundingClientRect().width)
+    updateWidth(el.getBoundingClientRect().width)
     return () => ro.disconnect()
   }, [])
   useLayoutEffect(measureTop)
@@ -253,7 +262,8 @@ const Tile = memo(function Tile({
           selected && 'outline-3 outline-offset-2 outline-accent',
         )}
       >
-        <CoverImg src={m.thumbnailUrl} loading="lazy" />
+        {/* 虚拟列表只挂视口附近的行，不加 loading="lazy"，避免返回书库时在滚动恢复前被浏览器推迟加载 */}
+        <CoverImg src={m.thumbnailUrl} />
         {badges.unread && m.unreadCount > 0 && (
           <span className="absolute top-2 left-2 z-[2] inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-accent px-[7px] text-xs font-bold text-on-accent num">
             {m.unreadCount}
@@ -359,7 +369,8 @@ function ListView({ items, intro, selecting, selected, onToggle, scoreOf, displa
         const body = (
           <>
             <span className="cv w-10 flex-none rounded-[7px]">
-              <CoverImg src={m.thumbnailUrl} loading="lazy" />
+              {/* 虚拟列表只挂视口附近的行，不加 loading="lazy"，避免返回书库时在滚动恢复前被浏览器推迟加载 */}
+        <CoverImg src={m.thumbnailUrl} />
               {isSel && (
                 <span className="absolute inset-0 grid place-items-center bg-black/45 text-white">
                   <Check className="size-5" strokeWidth={3} />

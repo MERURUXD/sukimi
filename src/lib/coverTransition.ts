@@ -1,3 +1,4 @@
+import { enterBackdropTransition } from '@/components/glass/backdropMotion'
 import { fade } from '@/design/motion'
 import { useAppearance } from '@/design/settings'
 import { copyCanvas } from './canvasSnapshot'
@@ -217,6 +218,7 @@ function coverFlight(update: ViewTransitionUpdateCallback | null | undefined, fr
   const flight = source ? launch(source) : undefined
   // 只有封面在飞时才拦：没有克隆（大封面已滚出屏、从导航去别的页）只是底色或背景替身淡出，不必吞掉输入
   const release = flight ? holdScroll() : undefined
+  const releaseBackdrop = motion ? enterBackdropTransition() : undefined
 
   let anims: Animation[] = []
   let skipped = false
@@ -228,6 +230,7 @@ function coverFlight(update: ViewTransitionUpdateCallback | null | undefined, fr
     backdrop?.remove()
     flight?.el.remove()
     release?.()
+    releaseBackdrop?.()
   }
   const handle = {
     skip: () => {

@@ -26,6 +26,7 @@ export function MorphSearch({
   width,
   mobileClassName,
   flat = false,
+  suspendRefract = false,
   suffix,
   onSubmit,
   inputClassName,
@@ -40,6 +41,8 @@ export function MorphSearch({
   mobileClassName: string
   /** 直接放在纯色页面上（玻璃约定） */
   flat?: boolean
+  /** 位于纯色页面流中时关闭静态 SVG 透镜，展开形变仍由 Popover 负责 */
+  suspendRefract?: boolean
   /** 输入框右侧的附注，如结果数 */
   suffix?: ReactNode
   /** 回车提交；给了就包一层 form */
@@ -111,7 +114,7 @@ export function MorphSearch({
   if (mobile) {
     return (
       <Wrap onSubmit={submit} className={cn('min-w-0', mobileClassName)}>
-        <Glass as="label" flat={flat} className="flex h-11 w-full items-center gap-2.5 rounded-full px-4 text-muted">
+        <Glass as="label" flat={flat} suspendRefract={suspendRefract} className="flex h-11 w-full items-center gap-2.5 rounded-full px-4 text-muted">
           {body}
         </Glass>
       </Wrap>
@@ -145,6 +148,7 @@ export function MorphSearch({
             ref={trigger}
             type="button"
             flat={flat}
+            suspendRefract={suspendRefract}
             className="gicon rounded-full"
             aria-label={label}
             aria-expanded={open}

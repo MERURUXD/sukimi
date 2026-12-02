@@ -1324,3 +1324,220 @@ test('createPopoverMorphController P2 #5: open() interrupting closing preserves 
   assert.equal(rCtrl.getState().phase, 'closed')
   rCtrl.dispose()
 })
+
+test('Glass surface lifecycle & backdropMotion: avoids duplicate mount refresh, skips hidden hosts, and keeps dispersion downgrade style-read-free', async () => {
+  const { JSDOM } = await import('jsdom')
+  const { createElement, useRef } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { act } = await import('react')
+  const { runInNewContext } = await import('node:vm')
+  const { createRequire } = await import('node:module')
+  const { default: ts } = await import('typescript')
+  const localRequire = createRequire(import.meta.url)
+
+  const dom = new JSDOM('<!doctype html><html><body data-theme="dark"><div id="root"></div></body></html>', {
+    url: 'http://localhost/',
+  })
+  const saved = {
+    window: globalThis.window,
+    document: globalThis.document,
+    MutationObserver: globalThis.MutationObserver,
+    getComputedStyle: globalThis.getComputedStyle,
+    actEnv: globalThis.IS_REACT_ACT_ENVIRONMENT,
+  }
+  globalThis.window = dom.window
+  globalThis.document = dom.window.document
+  globalThis.MutationObserver = dom.window.MutationObserver
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+
+  let csCalls = 0
+  let sessileAttrWrites = 0
+  let renderCalls = 0
+  let legibilitySets = 0
+  let size = { width: 120, height: 44 }
+  let resizeCb = null
+
+  const origSetAttr = dom.window.Element.prototype.setAttribute
+  const origRemAttr = dom.window.Element.prototype.removeAttribute
+  dom.window.Element.prototype.setAttribute = function (k, v) {
+    if (k === 'data-sessile') sessileAttrWrites++
+    return origSetAttr.call(this, k, v)
+  }
+  dom.window.Element.prototype.removeAttribute = function (k) {
+    if (k === 'data-sessile') sessileAttrWrites++
+    return origRemAttr.call(this, k)
+  }
+  globalThis.getComputedStyle = dom.window.getComputedStyle = () => {
+    csCalls++
+    return {
+      width: `${size.width}px`,
+      height: `${size.height}px`,
+      borderLeftWidth: '1px',
+      borderTopWidth: '1px',
+      borderTopLeftRadius: '22px',
+      color: 'rgb(244, 244, 245)',
+      overflowX: 'visible',
+      overflowY: 'visible',
+      getPropertyValue: () => '',
+    }
+  }
+
+  class MockController {
+    constructor(opts) {
+      this.mode = opts.mode ?? 'refract'
+      this.theme = 'dark'
+      this.lastFrame = null
+      resizeCb = opts.onResize
+    }
+    getContainerSize() { return { ...size } }
+    getElements() { return { overlayCanvas: null } }
+    getMode() { return this.mode }
+    getTheme() { return this.theme }
+    setMode(m) {
+      if (this.mode !== m) {
+        this.mode = m
+        if (this.lastFrame) renderCalls++
+      }
+    }
+    setTheme(t) {
+      if (this.theme !== t) {
+        this.theme = t
+        if (this.lastFrame) renderCalls++
+      }
+    }
+    setLegibility() {
+      legibilitySets++
+      if (this.lastFrame) renderCalls++
+    }
+    render(frame) {
+      this.lastFrame = frame
+      renderCalls++
+    }
+    clear() { this.lastFrame = null }
+    dispose() {}
+  }
+
+  const surfaceCode = ts.transpileModule(
+    readFileSync(new URL('../src/components/glass/surface.ts', import.meta.url), 'utf8').replaceAll('import.meta.env.DEV', 'false'),
+    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2023 } },
+  ).outputText
+  const surfaceExports = {}
+  runInNewContext(surfaceCode, {
+    exports: surfaceExports,
+    document: dom.window.document,
+    window: dom.window,
+    getComputedStyle: dom.window.getComputedStyle,
+    MutationObserver: dom.window.MutationObserver,
+    require: (name) => {
+      if (name === '@sessile/core') return { parseCssFilterOptics: () => undefined, tryParseCssRgba: () => [1, 1, 1, 1] }
+      if (name === '@sessile/core/overlay') return { createGlassOverlayRenderer: () => ({}) }
+      if (name === '@sessile/dom') return {
+        GlassSurfaceController: MockController,
+        buildMaterialFromCssSurface: () => ({ hairlineWidth: 1, blur: 2, saturation: 1.6, shadowAlpha: 0 }),
+        readElementGlassSurface: () => ({}),
+        resolveElementTheme: () => 'dark',
+      }
+      if (name === '@sessile/dom/legibility') return { createGlassLegibility: (o) => o }
+      return localRequire(name)
+    },
+  })
+
+  const rootEl = dom.window.document.getElementById('root')
+  const root = createRoot(rootEl)
+  function Harness({ opts }) {
+    const ref = useRef(null)
+    surfaceExports.useGlassSurface(ref, opts)
+    return createElement('div', { ref })
+  }
+  const baseOpts = {
+    enabled: true,
+    refract: true,
+    tone: true,
+    blur: 2,
+    saturate: 1.6,
+    refraction: { bezel: 30, strength: 1.32, dispersion: 8, abbeNumber: 0, rimReflection: 0.3 },
+    legibility: null,
+    styleKey: 'clear|20|20|false|gbtn',
+  }
+
+  try {
+    // 1. Visible mount: exactly 1 render, 1 data-sessile set (no strip-and-restore thrash on mount)
+    await act(async () => { root.render(createElement(Harness, { opts: baseOpts })) })
+    assert.equal(renderCalls, 1, 'initial mount should render exactly once (no duplicate useEffect refresh)')
+    assert.equal(sessileAttrWrites, 1, 'initial mount should set data-sessile once after reading resting CSS')
+    assert.equal(legibilitySets, 0, 'disabled legibility should not invoke setLegibility on mount')
+
+    // 2. Identical initial ResizeObserver callback should be a no-op
+    const csAfterMount = csCalls
+    resizeCb?.({ width: 120, height: 44 })
+    assert.equal(renderCalls, 1, 'initial ResizeObserver with same geometry should skip redundant render')
+
+    // 3. Motion downgrade (dispersion 8 -> 0) should reuse cached resting material & geometry without getComputedStyle or data-sessile toggles
+    csCalls = 0
+    sessileAttrWrites = 0
+    await act(async () => {
+      root.render(createElement(Harness, { opts: { ...baseOpts, refraction: { ...baseOpts.refraction, dispersion: 0 } } }))
+    })
+    assert.equal(renderCalls, 2, 'refraction change should trigger one lightweight render')
+    assert.equal(csCalls, 0, 'refraction-only update should reuse cached geometry without getComputedStyle')
+    assert.equal(sessileAttrWrites, 0, 'refraction-only update should not toggle data-sessile')
+
+    // 4. Hidden host (0x0) skips readRestingGlass and render until shown
+    await act(async () => { root.unmount() })
+    const root2 = createRoot(rootEl)
+    size = { width: 0, height: 0 }
+    csCalls = 0
+    renderCalls = 0
+    await act(async () => { root2.render(createElement(Harness, { opts: baseOpts })) })
+    assert.equal(renderCalls, 0, 'hidden 0x0 glass host should not render')
+    assert.equal(csCalls, 0, 'hidden 0x0 glass host should not read computed styles')
+    size = { width: 72, height: 300 }
+    resizeCb?.({ width: 72, height: 300 })
+    assert.equal(renderCalls, 1, 'hidden glass host lazily renders once it becomes visible')
+    assert.ok(csAfterMount > 0)
+    await act(async () => { root2.unmount() })
+
+    // 5. backdropMotion transition ref-counting and idempotent release
+    const motionCode = ts.transpileModule(readFileSync(new URL('../src/components/glass/backdropMotion.ts', import.meta.url), 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2023 },
+    }).outputText
+    const motionExports = {}
+    runInNewContext(motionCode, {
+      exports: motionExports,
+      window: dom.window,
+      require: (name) => localRequire(name),
+    })
+    const motionStates = []
+    function MotionProbe() {
+      const active = motionExports.useBackdropMotion(true)
+      motionStates.push(active)
+      return null
+    }
+    const root3 = createRoot(rootEl)
+    await act(async () => { root3.render(createElement(MotionProbe)) })
+    assert.equal(motionStates.at(-1), false)
+    let rel1, rel2
+    await act(async () => {
+      rel1 = motionExports.enterBackdropTransition()
+      rel2 = motionExports.enterBackdropTransition()
+    })
+    assert.equal(motionStates.at(-1), true)
+    await act(async () => { rel1(); rel1() }) // idempotent
+    assert.equal(motionStates.at(-1), true, 'nested transition stays active until all handles release')
+    await act(async () => { rel2() })
+    assert.equal(motionStates.at(-1), false)
+    await act(async () => { root3.unmount() })
+  } finally {
+    dom.window.close()
+    if (saved.window === undefined) delete globalThis.window
+    else globalThis.window = saved.window
+    if (saved.document === undefined) delete globalThis.document
+    else globalThis.document = saved.document
+    if (saved.MutationObserver === undefined) delete globalThis.MutationObserver
+    else globalThis.MutationObserver = saved.MutationObserver
+    if (saved.getComputedStyle === undefined) delete globalThis.getComputedStyle
+    else globalThis.getComputedStyle = saved.getComputedStyle
+    if (saved.actEnv === undefined) delete globalThis.IS_REACT_ACT_ENVIRONMENT
+    else globalThis.IS_REACT_ACT_ENVIRONMENT = saved.actEnv
+  }
+})

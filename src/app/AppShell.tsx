@@ -9,7 +9,7 @@ import { LegacyMetasMigrate } from '@/features/auth/LegacyMetasMigrate'
 import { showBeforeVerified } from '@/features/auth/userScope'
 import { ConfirmHost } from '@/components/ui/Confirm'
 import { Toaster } from '@/components/ui/toast'
-import { useApplyAppearance } from '@/design/settings'
+import { useApplyAppearance, useAppearance } from '@/design/settings'
 import { NsfwSync } from '@/features/nsfw/useNsfw'
 import { useReaderPreload } from '@/features/reader/preload'
 import { MobileTabBar } from './MobileTabBar'
@@ -71,8 +71,10 @@ export function AuthGate() {
 
 export function AppShell() {
   // 详情页在手机上不显示底部标签栏（返回键在左上角，底部留给批量栏）
-  const tabbar = !useMatch('/manga/:id/*')
+  const inManga = Boolean(useMatch('/manga/:id/*'))
+  const tabbar = !inManga
   const { pathname } = useLocation()
+  const motionBg = useAppearance((s) => s.homeMotionBg)
   const main = useRef<HTMLElement>(null)
   useReaderPreload()
 
@@ -86,7 +88,7 @@ export function AppShell() {
 
   return (
     // overflow-x: clip：滑入时 main 暂时比屏幕宽，不能撑出横向滚动条
-    <MovingGlassBackdrop value={pathname === '/' || pathname.startsWith('/library/gallery')}>
+    <MovingGlassBackdrop value={pathname === '/' || pathname.startsWith('/library/gallery') || (inManga && motionBg)}>
     <div className={cn('app-shell relative isolate min-h-dvh overflow-x-clip', tabbar && 'has-tabbar')}>
       <a
         href="#main"

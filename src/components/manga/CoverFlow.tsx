@@ -203,11 +203,28 @@ void main() {
 
 type Palette = { c: Rgb[]; k: number[] }
 
-function createFlow(
-  host: HTMLElement,
-  onLost: () => void,
-  onPalette?: (swatches: Swatch[]) => void,
-): Flow | null {
+interface PooledFlowGl {
+  canvas: HTMLCanvasElement
+  gl: WebGLRenderingContext
+  uC: WebGLUniformLocation | null
+  uK: WebGLUniformLocation | null
+  uTime: WebGLUniformLocation | null
+  uRes: WebGLUniformLocation | null
+  uPtr: WebGLUniformLocation | null
+  uDrag: WebGLUniformLocation | null
+  ctx: CanvasRenderingContext2D | null
+}
+
+// 进出详情页与首页频繁挂载 / 卸载 CoverFlow，每次新建 WebGL 上下文并编译着色器会阻塞主线程百余毫秒；
+// 保留至多 2 个空闲画布复用，避免重复创建上下文，同时不累积额外显存占用。
+const MAX_GL_POOL = 2
+const glPool: PooledFlowGl[] = []
+
+function acquireFlowGl(): PooledFlowGl | null {
+  while (glPool.length > 0) {
+    const entry = glPool.pop()!
+    if (!entry.gl.isContextLost()) return entry
+  }
   const canvas = document.createElement('canvas')
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block'
   const gl = canvas.getContext('webgl', { antialias: false, alpha: false, depth: false, powerPreference: 'low-power' })
@@ -229,11 +246,31 @@ function createFlow(
   gl.enableVertexAttribArray(0)
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
   const u = (n: string) => gl.getUniformLocation(prog, n)
-  const uC = u('uC'), uK = u('uK'), uTime = u('uTime'), uRes = u('uRes'), uPtr = u('uPtr'), uDrag = u('uDrag')
-
   const sample = document.createElement('canvas')
   sample.width = sample.height = SAMPLE
   const ctx = sample.getContext('2d', { willReadFrequently: true })
+  return {
+    canvas,
+    gl,
+    uC: u('uC'),
+    uK: u('uK'),
+    uTime: u('uTime'),
+    uRes: u('uRes'),
+    uPtr: u('uPtr'),
+    uDrag: u('uDrag'),
+    ctx,
+  }
+}
+
+function createFlow(
+  host: HTMLElement,
+  onLost: () => void,
+  onPalette?: (swatches: Swatch[]) => void,
+): Flow | null {
+  const pooled = acquireFlowGl()
+  if (!pooled) return null
+  const { canvas, gl, uC, uK, uTime, uRes, uPtr, uDrag, ctx } = pooled
+  let contextLost = false
 
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
   const dark: Palette = { c: Array.from({ length: N }, () => [0.04, 0.04, 0.05] as Rgb), k: Array(N).fill(1 / N) }
@@ -316,16 +353,19 @@ function createFlow(
     raf = requestAnimationFrame(step)
   }
 
-  const resize = () => {
+  const resize = (forceDraw = false) => {
     const w = Math.max(1, Math.round(canvas.clientWidth * SCALE))
     const h = Math.max(1, Math.round(canvas.clientHeight * SCALE))
-    if (canvas.width === w && canvas.height === h) return
+    if (canvas.width === w && canvas.height === h) {
+      if (forceDraw) draw()
+      return
+    }
     canvas.width = w
     canvas.height = h
     gl.viewport(0, 0, w, h)
     draw()
   }
-  const ro = new ResizeObserver(resize)
+  const ro = new ResizeObserver(() => resize(false))
   ro.observe(canvas)
   const io = new IntersectionObserver(([e]) => {
     visible = e.isIntersecting
@@ -337,6 +377,7 @@ function createFlow(
   io.observe(canvas)
   const lost = (e: Event) => {
     e.preventDefault()
+    contextLost = true
     onLost()
   }
   canvas.addEventListener('webglcontextlost', lost)
@@ -348,7 +389,8 @@ function createFlow(
   reduced.addEventListener('change', motionChanged)
   const unregisterRedraw = registerRedraw(canvas, draw)
   host.appendChild(canvas)
-  resize()
+  // 复用画布尺寸可能与上次一致，强制先绘一帧清除旧作品残留画面
+  resize(true)
 
   return {
     show(img) {
@@ -400,8 +442,12 @@ function createFlow(
       unregisterRedraw()
       window.removeEventListener('pointermove', onPointer)
       document.documentElement.removeEventListener('pointerleave', onLeave)
-      gl.getExtension('WEBGL_lose_context')?.loseContext()
       canvas.remove()
+      if (!contextLost && !gl.isContextLost() && glPool.length < MAX_GL_POOL) {
+        glPool.push(pooled)
+      } else {
+        gl.getExtension('WEBGL_lose_context')?.loseContext()
+      }
     },
   }
 }
