@@ -1699,6 +1699,67 @@ test('Morph hand-off: the last morph frame lands on the resting glass material, 
         assert.equal(veilEl.style.background, host.style.background, 'frosted tint must match')
       }
     }
+
+    // 实际画出的最后一帧是 open 之前最后一个 opening 帧（到 open 时形变层已清空，交还静态玻璃）。
+    // 点菜单、面板盖住触发器的 Popover、淡入的 Popover 在这一帧都已收拢成单个圆角矩形：
+    // 折射采样盒是面板不取整的边框盒（不按设备像素外扩），材质只差弹簧收尾的余量
+    const scenarios = [
+      ['context menu', anchorConfig, false, null],
+      [
+        'popover over its glass trigger',
+        { anchorRect: { x: 284.25, y: 64, width: 36, height: 36 }, placement: 'overAnchorEnd', bareSource: false, inflateBareAnchor: false, externalTrigger: false, viewportSize: { width: 1280, height: 800 } },
+        true,
+        { ...glass, material: { ...glass.material, tintRgba: [0.2, 0.2, 0.22, 0.2], blur: 3 }, shadow: { shadowBlur: 14, shadowOffsetY: 4, shadowAlpha: 0.22 } },
+      ],
+      [
+        'faded popover',
+        { anchorRect: { x: 280, y: 68, width: 40, height: 40 }, placement: 'overAnchorEnd', bareSource: true, inflateBareAnchor: true, externalTrigger: false, viewportSize: { width: 1280, height: 800 } },
+        false,
+        null,
+      ],
+    ]
+    const px = (v) => Number.parseFloat(v)
+    for (const [name, anchors, controlSource, triggerGlass] of scenarios) {
+      const m = presets.createPopoverMorphController({ reducedMotion: false })
+      m.open(controlSource)
+      let last = null
+      for (let i = 0; i < 400 && m.getState().phase !== 'open'; i++) {
+        if (m.step(1 / 120).phase === 'opening') last = m.evaluateGeometry(anchors, panelConfig)
+      }
+      m.dispose()
+      assert.ok(last, `${name}: must render opening frames`)
+      const refractEl = doc.createElement('div')
+      const veilEl = doc.createElement('div')
+      const canvasEl = doc.createElement('canvas')
+      root.append(refractEl, veilEl, canvasEl)
+      const layers = morph.createMorphSurface({ refractBackdrop: refractEl, veil: veilEl, overlayCanvas: canvasEl }, `morph-last-${name.replaceAll(' ', '-')}`)
+      disposers.push(() => layers.dispose())
+      const target = { glass, refraction, mode: 'refract', legibility: null }
+      morph.renderMorphSurface(layers, 'refract', morph.morphSurfaceFrame({
+        field: last.field,
+        bounds,
+        styleMix: last.styleMix,
+        target,
+        start: triggerGlass ? morph.glassMorphStart(triggerGlass) : morph.bareMorphStart(glass),
+        opacity: 1,
+        blurBumpPx: 0,
+      }))
+      const [, tx, ty] = /translate3d\(([-\d.]+)px, ([-\d.]+)px/.exec(refractEl.style.transform) ?? []
+      for (const [label, actual, expected] of [
+        ['x', px(tx), card.x],
+        ['y', px(ty), card.y],
+        ['width', px(refractEl.style.width), card.width],
+        ['height', px(refractEl.style.height), card.height],
+      ]) {
+        approx(actual, expected, 0.01, `${name}: last frame refract ${label}`)
+      }
+      const landing = morph.morphLandingMaterial(glass)
+      const drawn = rendered.get(layers).material
+      for (const [key, value] of Object.entries(landing)) {
+        if (typeof value === 'number') approx(drawn[key], value, 1e-3, `${name}: last frame material.${key}`)
+      }
+      for (let i = 0; i < 4; i++) approx(drawn.tintRgba[i], landing.tintRgba[i], 1e-3, `${name}: last frame tint[${i}]`)
+    }
   } finally {
     for (const dispose of disposers) dispose()
     dom.GlassSurfaceController.prototype.render = originalRender
