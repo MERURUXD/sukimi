@@ -882,12 +882,12 @@ test('Route B3 MorphRefractFilter helpers & Popover integration contracts', () =
   assert.ok(contextMenuSrc.includes('profile={tuning.profile}') && contextMenuSrc.includes('ior={tuning.ior}'), 'ContextMenu must forward Snell profile & ior from glassTuning')
   assert.ok(
     popoverSrc.includes('abbeNumber={moving ? 0 : morphDispersion.abbeNumber}') &&
-      popoverSrc.includes('rimReflection={moving ? 0 : tuning.rimReflection}') &&
+      popoverSrc.includes('rimReflection={tuning.rimReflection}') &&
       contextMenuSrc.includes('abbeNumber={moving ? 0 : morphDispersion.abbeNumber}') &&
-      contextMenuSrc.includes('rimReflection={moving ? 0 : tuning.rimReflection}') &&
+      contextMenuSrc.includes('rimReflection={tuning.rimReflection}') &&
       glassSrc.includes('abbeNumber:') &&
-      glassSrc.includes('rimReflection:'),
-    'Static Glass, Popover, and ContextMenu must forward Cauchy abbeNumber and rimReflection consistently and zero them under MovingGlassBackdrop',
+      glassSrc.includes("rimReflection: lens?.rimReflection ?? (moving === 'suspend' ? 0 : t.rimReflection)"),
+    'Static Glass, Popover, and ContextMenu must forward Cauchy abbeNumber (zeroed under MovingGlassBackdrop) and keep rimReflection active unless suspended',
   )
   assert.ok(
     popoverSrc.includes('scaleMultiplier={GLASS_REFRACT_SCALE_MULTIPLIER}') &&

@@ -674,7 +674,7 @@ function PointMorphMenuPanel({
           strength={tuning.strength}
           dispersion={moving ? 0 : morphDispersion.dispersion}
           abbeNumber={moving ? 0 : morphDispersion.abbeNumber}
-          rimReflection={moving ? 0 : tuning.rimReflection}
+          rimReflection={tuning.rimReflection}
           scaleMultiplier={GLASS_REFRACT_SCALE_MULTIPLIER}
           profile={tuning.profile}
           ior={tuning.ior}
