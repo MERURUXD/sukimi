@@ -10,6 +10,7 @@ export function GalleryPill() {
       to="/library/gallery"
       state={{ from: 'library' }}
       viewTransition
+      suspendRefract
       onClick={(e) => plainClick(e) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && enterGalleryFromLibrary()}
       // 指到按钮上就先载入画廊页的代码：第一次点开时过场不用边飞边等下载和解析
       onPointerEnter={prefetchGallery}

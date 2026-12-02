@@ -48,6 +48,10 @@ export function readRestingStyles<T>(el: HTMLElement, read: () => T): T {
     transition: style.transition,
   }
   const attrs = [SURFACE_ATTR, 'data-morphing'].filter((a) => el.hasAttribute(a)).map((a) => [a, el.getAttribute(a)!] as const)
+  // 挂载首帧宿主尚未写入 data-sessile 与内联采样滤镜，直接读取即可，避免无谓的样式失效与重算
+  if (attrs.length === 0 && !saved.background && !saved.backdropFilter && !saved.webkit) {
+    return read()
+  }
   style.transition = 'none'
   for (const [a] of attrs) el.removeAttribute(a)
   style.background = ''
@@ -173,21 +177,47 @@ export function getGlassSurface(el: Element | null | undefined): GlassSurfaceCon
   return (el && surfaces.get(el)) || null
 }
 
+function refractionKeyOf(r: Partial<RefractFilterConfig>): string {
+  return `${r.bezel ?? ''}|${r.strength ?? ''}|${r.dispersion ?? ''}|${r.abbeNumber ?? ''}|${r.rimReflection ?? ''}|${r.scaleMultiplier ?? ''}|${r.profile ?? ''}|${r.ior ?? ''}|${r.caustics ?? ''}`
+}
+
+function legibilityKeyOf(l: GlassSurfaceOptions['legibility']): string {
+  if (!l) return ''
+  return `${l.tier ?? ''}|${l.contrast ?? ''}`
+}
+
 export function useGlassSurface(host: RefObject<HTMLElement | null>, o: GlassSurfaceOptions): void {
   const epoch = useSyncExternalStore(subscribeStyleEpoch, getStyleEpoch, getStyleEpoch)
   const controllerRef = useRef<GlassSurfaceController | null>(null)
-  const drawRef = useRef<() => void>(() => {})
+  const syncRef = useRef<() => void>(() => {})
   const optionsRef = useRef(o)
+  const epochRef = useRef(epoch)
   useLayoutEffect(() => {
     optionsRef.current = o
+    epochRef.current = epoch
   })
 
   const { enabled } = o
+  const restingKey = `${o.tone ? 1 : 0}|${o.blur ?? ''}|${o.saturate ?? ''}|${o.styleKey}|${epoch}`
+  const legibilityKey = legibilityKeyOf(o.legibility)
+  const refractionKey = refractionKeyOf(o.refraction)
+
   useLayoutEffect(() => {
     const el = host.current
     if (!enabled || !el) return
     let resting: RestingGlass | null = null
     let ready = false
+    let appliedRestingKey = ''
+    let appliedLegibilityKey = ''
+    let appliedLegibilityProbe: GlassLegibilityOptions['probe'] | undefined
+    let appliedForeground = ''
+    let appliedRefract: boolean | null = null
+    let appliedRefractionKey = ''
+    let drawnGeom = ''
+    let lastBox: { x: number; y: number; width: number; height: number } | null = null
+    let lastRadius = 0
+    let hasDrawn = false
+    let hostSize = { width: 0, height: 0 }
 
     const controller = new GlassSurfaceController({
       container: el,
@@ -196,26 +226,71 @@ export function useGlassSurface(host: RefObject<HTMLElement | null>, o: GlassSur
       mode: optionsRef.current.refract ? 'refract' : 'frosted',
       observeResize: true,
       // 构造时会同步回调一次，此时控制器尚未赋值
-      onResize: () => ready && draw(),
+      onResize: (size) => {
+        hostSize = size
+        if (!ready) return
+        if (!size.width || !size.height) {
+          if (hasDrawn) {
+            hasDrawn = false
+            drawnGeom = ''
+            lastBox = null
+            controller.clear()
+          }
+          return
+        }
+        // 从隐藏变为可见或选项在隐藏期间变化时一并同步，同时测量最新几何尺寸
+        sync(false, true)
+      },
     })
+    const initialSize = controller.getContainerSize()
+    if (initialSize) hostSize = initialSize
     const overlay = controller.getElements().overlayCanvas
     overlay?.setAttribute('data-sessile-layer', 'overlay')
 
-    function draw() {
+    function currentRestingKey() {
+      const opts = optionsRef.current
+      return `${opts.tone ? 1 : 0}|${opts.blur ?? ''}|${opts.saturate ?? ''}|${opts.styleKey}|${epochRef.current}`
+    }
+
+    function draw(force: boolean, measure: boolean) {
       if (!el || !resting) return
-      const cs = getComputedStyle(el)
-      const { width: w, height: h } = borderBoxSize(el, cs)
-      if (!w || !h) return controller.clear()
-      // 子层以内边距盒为原点，宿主边框盒左上角在 (-border)
-      const box = { x: -(parseFloat(cs.borderLeftWidth) || 0), y: -(parseFloat(cs.borderTopWidth) || 0), width: w, height: h }
-      const radius = Math.min(parseFloat(cs.borderTopLeftRadius) || 0, Math.min(w, h) / 2)
+      const opts = optionsRef.current
+      const rKey = refractionKeyOf(opts.refraction)
+      let box = lastBox
+      let radius = lastRadius
+      if (measure || !box) {
+        const cs = getComputedStyle(el)
+        const { width: w, height: h } = borderBoxSize(el, cs)
+        if (!w || !h) {
+          if (hasDrawn) {
+            hasDrawn = false
+            drawnGeom = ''
+            lastBox = null
+            controller.clear()
+          }
+          return
+        }
+        const bl = parseFloat(cs.borderLeftWidth) || 0
+        const bt = parseFloat(cs.borderTopWidth) || 0
+        radius = Math.min(parseFloat(cs.borderTopLeftRadius) || 0, Math.min(w, h) / 2)
+        const geom = `${w}|${h}|${bl}|${bt}|${radius}`
+        if (!force && hasDrawn && geom === drawnGeom && rKey === appliedRefractionKey) return
+        // 子层以内边距盒为原点，宿主边框盒左上角在 (-border)
+        box = { x: -bl, y: -bt, width: w, height: h }
+        drawnGeom = geom
+        lastBox = box
+        lastRadius = radius
+      } else if (!force && hasDrawn && rKey === appliedRefractionKey) {
+        return
+      }
       const field: GlassFieldState = {
-        primitives: [{ id: 'glass', center: { x: box.x + w / 2, y: box.y + h / 2 }, size: { width: w, height: h }, radius }],
+        primitives: [{ id: 'glass', center: { x: box.x + box.width / 2, y: box.y + box.height / 2 }, size: { width: box.width, height: box.height }, radius }],
         blendK: 0,
         // 静息材质是毛玻璃档，内发光取自 CSS 的 inset 阴影：画成均匀的柔和内边光，和形变层的 open 状态一致
         styleMix: 1,
       }
-      const opts = optionsRef.current
+      appliedRefractionKey = rKey
+      hasDrawn = true
       controller.render({
         field,
         // 外描边画在形状外侧，叠加层外扩它的宽度再加 1px 抗锯齿，否则会被裁掉，形变收尾时这条线会消失
@@ -228,40 +303,104 @@ export function useGlassSurface(host: RefObject<HTMLElement | null>, o: GlassSur
       })
     }
 
-    const refresh = () => {
+    const sync = (isInitial: boolean, measure = false) => {
       const opts = optionsRef.current
-      resting = readRestingGlass(el, opts)
-      if (import.meta.env.DEV && isScrollContainer(getComputedStyle(el))) {
-        console.warn('[glass] 玻璃宿主不能是滚动容器，边缘会跟着内容滚走；把滚动放进 <GlassScroll>。', el)
+      const nextRestingKey = currentRestingKey()
+      const nextLegibilityKey = legibilityKeyOf(opts.legibility)
+      const nextRefractionKey = refractionKeyOf(opts.refraction)
+      const nextProbe = opts.legibility?.probe
+
+      // 隐藏元素（如桌面下隐藏的 SideNav / MobileTabBar）不触发静息样式读取与渲染，等可见时再按需初始化
+      if (!hostSize.width || !hostSize.height) {
+        if (hasDrawn) {
+          hasDrawn = false
+          drawnGeom = ''
+          lastBox = null
+          controller.clear()
+        }
+        return
       }
-      controller.setMode(opts.refract ? 'refract' : 'frosted')
-      controller.setTheme(resting.theme)
-      // 每次刷新都换一份新的可读性状态：前景色和档位可能变了，平滑历史随之重置
-      controller.setLegibility(
-        opts.legibility ? createGlassLegibility({ ...opts.legibility, foreground: resting.foreground }) : null,
-      )
-      draw()
+
+      const restingChanged = !resting || nextRestingKey !== appliedRestingKey
+      const refractChanged = appliedRefract !== opts.refract
+      const refractionChanged = nextRefractionKey !== appliedRefractionKey
+
+      if (restingChanged) {
+        resting = readRestingGlass(el, opts)
+        appliedRestingKey = nextRestingKey
+        if (import.meta.env.DEV && isScrollContainer(getComputedStyle(el))) {
+          console.warn('[glass] 玻璃宿主不能是滚动容器，边缘会跟着内容滚走；把滚动放进 <GlassScroll>。', el)
+        }
+        // 首帧在读完静息样式后再挂 data-sessile，避免刚挂上又被 readRestingStyles 摘掉引发多余样式重算
+        if (!el.hasAttribute(SURFACE_ATTR)) el.setAttribute(SURFACE_ATTR, '')
+      }
+
+      if (!resting) return
+
+      const nextFg = `${resting.foreground[0]},${resting.foreground[1]},${resting.foreground[2]}`
+      const legibilityChanged =
+        isInitial
+          ? Boolean(opts.legibility)
+          : nextLegibilityKey !== appliedLegibilityKey || nextProbe !== appliedLegibilityProbe || (Boolean(opts.legibility) && nextFg !== appliedForeground)
+
+      if (!restingChanged && !refractChanged && !refractionChanged && !legibilityChanged && hasDrawn) {
+        if (measure) draw(false, true)
+        return
+      }
+
+      let renderedBySetter = false
+      if (refractChanged) {
+        const nextMode = opts.refract ? 'refract' : 'frosted'
+        if (controller.getMode() !== nextMode) {
+          controller.setMode(nextMode)
+          if (hasDrawn) renderedBySetter = true
+        }
+        appliedRefract = opts.refract
+      }
+      if (restingChanged && controller.getTheme() !== resting.theme) {
+        controller.setTheme(resting.theme)
+        if (hasDrawn) renderedBySetter = true
+      }
+      if (legibilityChanged) {
+        appliedLegibilityKey = nextLegibilityKey
+        appliedLegibilityProbe = nextProbe
+        appliedForeground = nextFg
+        // 仅在可读性档位或前景色变化时重建状态；纯折射参数切换不重置平滑历史
+        controller.setLegibility(
+          opts.legibility ? createGlassLegibility({ ...opts.legibility, foreground: resting.foreground }) : null,
+        )
+        if (hasDrawn) renderedBySetter = true
+      } else if (isInitial) {
+        appliedLegibilityKey = ''
+        appliedLegibilityProbe = undefined
+        appliedForeground = nextFg
+      }
+
+      // 若已有绘制帧且仅有 mode/legibility 变化（resting 与 refraction 未变），setter 已触发一次 render，无需重复绘制；若同时伴随尺寸变化则再按需校验几何
+      if (!hasDrawn || restingChanged || refractionChanged || !renderedBySetter) {
+        draw(restingChanged || refractionChanged || !hasDrawn, measure || !hasDrawn || restingChanged)
+      } else if (measure) {
+        draw(false, true)
+      }
     }
 
-    el.setAttribute(SURFACE_ATTR, '')
     surfaces.set(el, controller)
     controllerRef.current = controller
-    drawRef.current = refresh
+    syncRef.current = () => sync(false)
     ready = true
-    refresh()
+    sync(true)
+    if (!el.hasAttribute(SURFACE_ATTR)) el.setAttribute(SURFACE_ATTR, '')
 
     return () => {
       surfaces.delete(el)
       controller.dispose()
       el.removeAttribute(SURFACE_ATTR)
       controllerRef.current = null
-      drawRef.current = () => {}
+      syncRef.current = () => {}
     }
   }, [enabled, host])
 
-  const legibilityKey = JSON.stringify(o.legibility)
-  const refractionKey = JSON.stringify(o.refraction)
   useEffect(() => {
-    drawRef.current()
-  }, [o.refract, o.tone, o.blur, o.saturate, refractionKey, legibilityKey, o.styleKey, epoch])
+    syncRef.current()
+  }, [o.refract, restingKey, refractionKey, legibilityKey, o.legibility?.probe])
 }

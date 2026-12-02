@@ -31,6 +31,7 @@ function cover({ isDemo = false, isDevLab = false, recentlyApplied = false } = {
         tokenRecentlyApplied: () => recentlyApplied,
         refreshAccessToken: () => assert.fail('首屏渲染不应另行续期'),
       }
+      if (name === '@/api/userContext') return { resetOnUserContext() {} }
       if (name === '@/lib/coverVisibility') return { onCoverVisibility() {} }
       if (name === '@/components/glass/backdrop') return { useBackdropImage() {} }
       if (name === './CoverSkeleton') return { CoverSkeleton: () => createElement('span', { 'data-placeholder': true }) }
@@ -288,6 +289,7 @@ test('CoverImg 刚写好 Cookie 时若仍收到迟到的 401/错误，重试一�
         tokenRecentlyApplied: () => recentlyApplied,
         refreshAccessToken: () => { refreshCalled++; return Promise.resolve('unused') },
       }
+      if (name === '@/api/userContext') return { resetOnUserContext() {} }
       if (name === '@/lib/coverVisibility') return { onCoverVisibility() {} }
       if (name === '@/components/glass/backdrop') return { useBackdropImage() {} }
       if (name === './CoverSkeleton') return { CoverSkeleton: () => createElement('span', { 'data-placeholder': true }) }
@@ -343,6 +345,7 @@ test('CoverImg 挂载后很快载入的封面（磁盘缓存）直接显示，�
 
   let now = 0
   let observed = 0
+  let resetUser = () => {}
   const exports = {}
   runInNewContext(code, {
     exports,
@@ -355,6 +358,7 @@ test('CoverImg 挂载后很快载入的封面（磁盘缓存）直接显示，�
         tokenRecentlyApplied: () => false,
         refreshAccessToken: () => Promise.resolve('unused'),
       }
+      if (name === '@/api/userContext') return { resetOnUserContext(fn) { resetUser = fn } }
       // 慢载入走可见性判断，这里当作在屏内
       if (name === '@/lib/coverVisibility') return { onCoverVisibility(_image, callback) { observed++; callback(true); return () => {} } }
       if (name === '@/components/glass/backdrop') return { useBackdropImage() {} }
@@ -380,6 +384,24 @@ test('CoverImg 挂载后很快载入的封面（磁盘缓存）直接显示，�
     assert.equal(rootEl.querySelector('[data-placeholder]'), null)
     assert.equal(await mountAndLoad('/fictional-slow.jpg', 800), 'fade', '等了一阵才载入的在屏内渐显')
     assert.equal(observed, 1)
+
+    // 模拟从详情页返回书库：同会话已载入过的封面重挂载后，即使 load 超过 100ms 才送达也不闪骨架、不补渐显
+    now = 3000
+    await act(async () => { root.render(createElement(exports.CoverImg, { key: 'remount-cached', src: '/fictional-cached.jpg' })) })
+    const remountImg = rootEl.querySelector('img')
+    assert.equal(remountImg.dataset.cover, 'done', '已载入过的封面重挂载首帧直接显示，不再闪骨架')
+    assert.equal(remountImg.getAttribute('decoding'), 'auto')
+    assert.equal(rootEl.querySelector('[data-placeholder]'), null)
+    now += 250
+    await act(async () => { remountImg.dispatchEvent(new dom.window.Event('load')) })
+    assert.equal(rootEl.querySelector('img').dataset.cover, 'done', '已载入过的封面延迟 load 也不回退渐显')
+    assert.equal(observed, 1)
+
+    // 切换账号重置上下文后，已载入封面记录清空，不再跨账号复用
+    resetUser()
+    now = 4000
+    await act(async () => { root.render(createElement(exports.CoverImg, { key: 'after-switch', src: '/fictional-cached.jpg' })) })
+    assert.equal(rootEl.querySelector('img').dataset.cover, 'loading')
   } finally {
     await act(async () => { root.unmount() })
     dom.window.close()
@@ -387,6 +409,173 @@ test('CoverImg 挂载后很快载入的封面（磁盘缓存）直接显示，�
     else globalThis.window = saved.window
     if (saved.document === undefined) delete globalThis.document
     else globalThis.document = saved.document
+    if (saved.actEnv === undefined) delete globalThis.IS_REACT_ACT_ENVIRONMENT
+    else globalThis.IS_REACT_ACT_ENVIRONMENT = saved.actEnv
+  }
+})
+
+test('CoverFlow WebGL 池在跨域污染采样画布后回池会重置画布，不连带污染后续同源封面', async () => {
+  const { JSDOM } = await import('jsdom')
+  const { createRoot } = await import('react-dom/client')
+  const { act } = await import('react')
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://localhost/' })
+  const saved = {
+    window: globalThis.window,
+    document: globalThis.document,
+    Image: globalThis.Image,
+    ResizeObserver: globalThis.ResizeObserver,
+    IntersectionObserver: globalThis.IntersectionObserver,
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+    cancelAnimationFrame: globalThis.cancelAnimationFrame,
+    actEnv: globalThis.IS_REACT_ACT_ENVIRONMENT,
+  }
+
+  let webglCreates = 0
+  const taintedCanvases = new WeakSet()
+  const mockGl = {
+    VERTEX_SHADER: 1,
+    FRAGMENT_SHADER: 2,
+    LINK_STATUS: 3,
+    ARRAY_BUFFER: 4,
+    STATIC_DRAW: 5,
+    FLOAT: 6,
+    TRIANGLES: 7,
+    createProgram: () => ({}),
+    createShader: () => ({}),
+    shaderSource() {},
+    compileShader() {},
+    attachShader() {},
+    bindAttribLocation() {},
+    linkProgram() {},
+    getProgramParameter: () => true,
+    useProgram() {},
+    createBuffer: () => ({}),
+    bindBuffer() {},
+    bufferData() {},
+    enableVertexAttribArray() {},
+    vertexAttribPointer() {},
+    getUniformLocation: () => ({}),
+    uniform3fv() {},
+    uniform4fv() {},
+    uniform1f() {},
+    uniform2f() {},
+    uniform4f() {},
+    drawArrays() {},
+    viewport() {},
+    isContextLost: () => false,
+    getExtension: () => null,
+  }
+
+  const origCreateElement = dom.window.document.createElement.bind(dom.window.document)
+  dom.window.document.createElement = (tag, ...rest) => {
+    const el = origCreateElement(tag, ...rest)
+    if (String(tag).toLowerCase() === 'canvas') {
+      el.getContext = (kind) => {
+        if (kind === 'webgl') {
+          webglCreates++
+          return mockGl
+        }
+        return {
+          clearRect() {},
+          drawImage(img) {
+            if (String(img?.src ?? '').includes('cross-origin')) taintedCanvases.add(el)
+          },
+          getImageData() {
+            if (taintedCanvases.has(el)) throw new Error('SecurityError: tainted canvas')
+            return { data: new Uint8ClampedArray(32 * 32 * 4) }
+          },
+        }
+      }
+    }
+    return el
+  }
+
+  globalThis.window = dom.window
+  globalThis.document = dom.window.document
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} }
+  globalThis.IntersectionObserver = class { observe() {} disconnect() {} }
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+  dom.window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} })
+  globalThis.Image = class {
+    set src(v) {
+      this._src = v
+      queueMicrotask(() => this.onload?.())
+    }
+    get src() { return this._src }
+    decode() { return Promise.resolve() }
+  }
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+
+  const flowSource = readFileSync(new URL('../src/components/manga/CoverFlow.tsx', import.meta.url), 'utf8')
+  const flowCode = ts.transpileModule(flowSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2023 },
+  }).outputText
+  const flowExports = {}
+  let paletteHits = 0
+  runInNewContext(flowCode, {
+    exports: flowExports,
+    document: dom.window.document,
+    window: dom.window,
+    Image: globalThis.Image,
+    ResizeObserver: globalThis.ResizeObserver,
+    IntersectionObserver: globalThis.IntersectionObserver,
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+    cancelAnimationFrame: globalThis.cancelAnimationFrame,
+    performance,
+    require: name => {
+      if (name === '@/api/auth') return { useAuthChecking: () => false }
+      if (name === '@/lib/cn') return { cn: (...xs) => xs.filter(Boolean).join(' ') }
+      if (name === '@/components/glass/backdrop') return { registerBackdrop: () => () => {}, swatchTelemetry: () => null }
+      if (name === '@/lib/palette') return { extractPalette: () => { paletteHits++; return [{ rgb: [0.4, 0.5, 0.6], weight: 1 }] } }
+      if (name === '@/lib/canvasSnapshot') return { registerRedraw: () => () => {} }
+      return require(name)
+    },
+  })
+
+  const rootEl = dom.window.document.getElementById('root')
+  const root = createRoot(rootEl)
+  try {
+    // 1. 跨域封面污染采样画布 -> 触发 fallback，随后卸载回池
+    await act(async () => {
+      root.render(createElement(flowExports.CoverFlow, {
+        src: 'https://cross-origin.example/cover.jpg',
+        fallback: createElement('span', { 'data-fallback': true }),
+      }))
+    })
+    await act(async () => { await new Promise(r => setTimeout(r, 15)) })
+    assert.ok(rootEl.querySelector('[data-fallback]'), '跨域污染应回退到 fallback')
+    assert.equal(webglCreates, 1)
+    await act(async () => { root.render(null) })
+
+    // 2. 再次挂载复用池化 WebGL 上下文，此时应已换新采样画布，同源封面可以正常取色
+    await act(async () => {
+      root.render(createElement(flowExports.CoverFlow, {
+        src: '/same-origin-cover.jpg',
+        fallback: createElement('span', { 'data-fallback': true }),
+      }))
+    })
+    await act(async () => { await new Promise(r => setTimeout(r, 15)) })
+    assert.equal(webglCreates, 1, '应复用池中的 WebGL 上下文')
+    assert.equal(paletteHits, 1, '回池重置采样画布后，后续同源封面应成功提取色板')
+    assert.equal(rootEl.querySelector('[data-fallback]'), null)
+  } finally {
+    await act(async () => { root.unmount() })
+    dom.window.close()
+    if (saved.window === undefined) delete globalThis.window
+    else globalThis.window = saved.window
+    if (saved.document === undefined) delete globalThis.document
+    else globalThis.document = saved.document
+    if (saved.Image === undefined) delete globalThis.Image
+    else globalThis.Image = saved.Image
+    if (saved.ResizeObserver === undefined) delete globalThis.ResizeObserver
+    else globalThis.ResizeObserver = saved.ResizeObserver
+    if (saved.IntersectionObserver === undefined) delete globalThis.IntersectionObserver
+    else globalThis.IntersectionObserver = saved.IntersectionObserver
+    if (saved.requestAnimationFrame === undefined) delete globalThis.requestAnimationFrame
+    else globalThis.requestAnimationFrame = saved.requestAnimationFrame
+    if (saved.cancelAnimationFrame === undefined) delete globalThis.cancelAnimationFrame
+    else globalThis.cancelAnimationFrame = saved.cancelAnimationFrame
     if (saved.actEnv === undefined) delete globalThis.IS_REACT_ACT_ENVIRONMENT
     else globalThis.IS_REACT_ACT_ENVIRONMENT = saved.actEnv
   }

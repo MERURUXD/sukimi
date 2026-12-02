@@ -63,7 +63,21 @@ async function setup() {
     runInContext(`(function (exports, require) {${source}\n})`, dom.getInternalVMContext())(mod.exports, w.require)
     return mod.exports
   }
+  let activeBackdropTransitions = 0
   w.require = (name) => {
+    if (name === '@/components/glass/backdropMotion') {
+      return {
+        enterBackdropTransition: () => {
+          activeBackdropTransitions++
+          let released = false
+          return () => {
+            if (released) return
+            released = true
+            activeBackdropTransitions--
+          }
+        },
+      }
+    }
     if (name === '@/design/motion') return { fade: { fast: { duration: 0.15, ease: [0.2, 0, 0, 1] }, default: { duration: 0.2, ease: [0.2, 0, 0, 1] }, slow: { duration: 0.3, ease: [0.2, 0, 0, 1] } } }
     if (name === '@/design/settings') return { useAppearance: { getState: () => ({ mangaDetailMotion: true }) } }
     if (name === './readerTransition') return { READER_VT_ATTR: 'data-reader-vt' }
@@ -104,7 +118,7 @@ async function setup() {
     for (const t of timers) clearTimeout(t)
     dom.window.close()
   }
-  return { w, library, detail, navigate, wheelBlocked, count, leftovers, click, close, drawn, native: () => native }
+  return { w, library, detail, navigate, wheelBlocked, count, leftovers, click, close, drawn, native: () => native, activeBackdropTransitions: () => activeBackdropTransitions }
 }
 
 test('进出详情页：封面飞行期间拦下滚轮，结束后清理遮罩、替身与克隆并解锁', async () => {
@@ -115,15 +129,18 @@ test('进出详情页：封面飞行期间拦下滚轮，结束后清理遮罩�
     const enter = t.navigate('/manga/1', () => t.detail(1))
     assert.equal(t.native(), 0, '进详情不走浏览器转场')
     assert.equal(t.wheelBlocked(), true, '克隆起飞后滚轮被拦')
+    assert.equal(t.activeBackdropTransitions(), 1, '进详情期间标记背景运动，悬浮玻璃降载为单次主位移')
     await enter.vt.finished
     assert.equal(enter.calls(), 1)
     assert.equal(t.leftovers(), 0)
     assert.equal(t.wheelBlocked(), false, '结束后解锁')
+    assert.equal(t.activeBackdropTransitions(), 0, '进详情结束后释放背景运动标记')
 
     const back = t.navigate('/library', () => t.library())
     assert.equal(t.count('.cover-ghost'), 1, '换页前就垫好详情页背景的替身')
     assert.equal(t.count('.cover-veil'), 0, '返回时不用底色盖住页面')
     assert.equal(t.wheelBlocked(), true)
+    assert.equal(t.activeBackdropTransitions(), 1, '返回期间标记背景运动')
     await back.vt.updateCallbackDone
     assert.equal(back.calls(), 1, '不等渐入，立即换页')
     assert.equal(t.count('.cover-ghost'), 1, '换页后替身还在，之后再淡出')
@@ -131,6 +148,8 @@ test('进出详情页：封面飞行期间拦下滚轮，结束后清理遮罩�
     assert.equal(back.calls(), 1)
     assert.equal(t.leftovers(), 0)
     assert.equal(t.wheelBlocked(), false)
+    assert.equal(t.activeBackdropTransitions(), 0, '跳过时同步释放背景运动标记')
+    assert.equal(t.activeBackdropTransitions(), 0, '返回结束后释放背景运动标记')
   } finally {
     t.close()
   }
@@ -150,6 +169,7 @@ test('返回时被跳过：只换一次页，替身、克隆和滚动锁都撤�
     assert.equal(back.calls(), 1, '跳过也要换页')
     assert.equal(t.leftovers(), 0)
     assert.equal(t.wheelBlocked(), false)
+    assert.equal(t.activeBackdropTransitions(), 0, '跳过时同步释放背景运动标记')
     // 后面的等待和动画到点后不能再换一次
     await wait(300)
     assert.equal(back.calls(), 1)
@@ -177,6 +197,7 @@ test('返回途中又换页：前一次照常换页一次，最后不留遮罩�
     assert.equal(back.calls(), 1, '不会迟到再换一次')
     assert.equal(t.leftovers(), 0)
     assert.equal(t.wheelBlocked(), false)
+    assert.equal(t.activeBackdropTransitions(), 0, '跳过时同步释放背景运动标记')
   } finally {
     t.close()
   }

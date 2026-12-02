@@ -10,14 +10,16 @@
 import type { Rect } from '@sessile/core'
 import {
   linearToSrgb,
+  measureTelemetryGrid,
   relativeLuminance,
   srgbLuma,
   type BackdropTelemetry,
   type BackdropTelemetryAccumulator,
   type BackdropTelemetryGrid,
 } from '@sessile/core/legibility'
-import { createRegionProbe, measureImageTelemetry, type BackdropProbe, type RegionProbe } from '@sessile/dom/legibility'
+import { createRegionProbe, type BackdropProbe, type RegionProbe } from '@sessile/dom/legibility'
 import { useEffect, type RefObject } from 'react'
+import { resetOnUserContext } from '@/api/userContext'
 import type { Rgb, Swatch } from '@/lib/palette'
 
 type Telemetry = BackdropTelemetry | BackdropTelemetryGrid
@@ -71,9 +73,32 @@ const listeners = new Set<() => void>()
 let inner: RegionProbe | null = null
 let io: IntersectionObserver | null = null
 let themeObserver: MutationObserver | null = null
+let scrollRaf = 0
+let deleteQueued = false
 
 const notify = () => {
   for (const fn of listeners) fn()
+}
+
+const scheduleScrollNotify = () => {
+  if (scrollRaf) return
+  if (typeof requestAnimationFrame !== 'function') {
+    notify()
+    return
+  }
+  scrollRaf = requestAnimationFrame(() => {
+    scrollRaf = 0
+    if (listeners.size > 0) notify()
+  })
+}
+
+const scheduleDeleteNotify = () => {
+  if (deleteQueued) return
+  deleteQueued = true
+  queueMicrotask(() => {
+    deleteQueued = false
+    if (listeners.size > 0) notify()
+  })
 }
 
 function rebuildInner() {
@@ -129,12 +154,17 @@ function stopObserving() {
   themeObserver?.disconnect()
   io = themeObserver = null
   inner = null
+  if (scrollRaf) {
+    cancelAnimationFrame(scrollRaf)
+    scrollRaf = 0
+  }
+  deleteQueued = false
   for (const region of regions.values()) region.visible = false
   document.removeEventListener('scroll', onScroll, { capture: true })
   window.removeEventListener('resize', onScroll)
 }
 
-const onScroll = () => notify()
+const onScroll = () => scheduleScrollNotify()
 
 export const glassBackdropProbe: BackdropProbe = {
   sample(rects: readonly Rect[], acc: BackdropTelemetryAccumulator) {
@@ -162,15 +192,77 @@ export function registerBackdrop(el: Element, measure: () => Telemetry | null): 
     io?.unobserve(el)
     if (region.visible && inner) {
       inner.delete(el)
-      notify()
+      scheduleDeleteNotify()
     }
+  }
+}
+
+const MAX_IMAGE_TELEMETRY_CACHE = 256
+const imageTelemetryCache = new Map<string, BackdropTelemetryGrid>()
+resetOnUserContext(() => imageTelemetryCache.clear())
+let scratchCanvas: HTMLCanvasElement | null = null
+let scratchCtx: CanvasRenderingContext2D | null = null
+
+function getScratchContext(width: number, height: number): CanvasRenderingContext2D | null {
+  if (typeof document === 'undefined') return null
+  if (!scratchCanvas || !scratchCtx) {
+    scratchCanvas = document.createElement('canvas')
+    scratchCtx = scratchCanvas.getContext('2d', { willReadFrequently: true })
+    if (!scratchCtx) {
+      scratchCanvas = null
+      return null
+    }
+  }
+  if (scratchCanvas.width !== width) scratchCanvas.width = width
+  if (scratchCanvas.height !== height) scratchCanvas.height = height
+  return scratchCtx
+}
+
+function sampleCanvasTelemetry(
+  draw: (ctx: CanvasRenderingContext2D, width: number, height: number) => void,
+  aspect: number,
+): BackdropTelemetryGrid | null {
+  const width = 48
+  const height = Math.max(1, Math.round(width * aspect))
+  const ctx = getScratchContext(width, height)
+  if (!ctx) return null
+  try {
+    ctx.clearRect(0, 0, width, height)
+    draw(ctx, width, height)
+    const pixels = ctx.getImageData(0, 0, width, height).data
+    return measureTelemetryGrid(pixels, width, height, 4, 6)
+  } catch {
+    // 跨域图片会污染共享画布，丢弃旧画布，避免后续同源图片被连带判定为跨域
+    scratchCanvas = null
+    scratchCtx = null
+    return null
   }
 }
 
 /** 格子映射到元素的边框盒（object-fit: cover 的裁切忽略不计） */
 function measureBackdropImage(img: HTMLImageElement): BackdropTelemetryGrid | null {
   if (!img.complete || !img.naturalWidth) return null
-  return measureImageTelemetry(img, { cols: 4, rows: 6, sampleWidth: 48, aspect: img.naturalHeight / img.naturalWidth })
+  const key = img.currentSrc || img.src
+  if (key) {
+    const cached = imageTelemetryCache.get(key)
+    if (cached) {
+      imageTelemetryCache.delete(key)
+      imageTelemetryCache.set(key, cached)
+      return cached
+    }
+  }
+  const measured = sampleCanvasTelemetry(
+    (ctx, w, h) => ctx.drawImage(img, 0, 0, w, h),
+    img.naturalHeight / img.naturalWidth,
+  )
+  if (measured && key) {
+    if (imageTelemetryCache.size >= MAX_IMAGE_TELEMETRY_CACHE) {
+      const oldest = imageTelemetryCache.keys().next().value
+      if (oldest !== undefined) imageTelemetryCache.delete(oldest)
+    }
+    imageTelemetryCache.set(key, measured)
+  }
+  return measured
 }
 
 /** 图片里的一块区域（原图像素），对应登记的框 */
@@ -182,14 +274,10 @@ export interface BackdropCrop {
 /** 只统计框里露出的那一块：先把这块画到小画布上，格子再映射到框 */
 function measureBackdropArea(img: HTMLImageElement, area: BackdropCrop['area']): BackdropTelemetryGrid | null {
   if (!img.complete || !img.naturalWidth) return null
-  const aspect = area.height / area.width
-  const canvas = document.createElement('canvas')
-  canvas.width = 48
-  canvas.height = Math.max(1, Math.round(48 * aspect))
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return null
-  ctx.drawImage(img, area.x, area.y, area.width, area.height, 0, 0, canvas.width, canvas.height)
-  return measureImageTelemetry(canvas, { cols: 4, rows: 6, sampleWidth: 48, aspect })
+  return sampleCanvasTelemetry(
+    (ctx, w, h) => ctx.drawImage(img, area.x, area.y, area.width, area.height, 0, 0, w, h),
+    area.height / area.width,
+  )
 }
 
 /**

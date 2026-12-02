@@ -5,6 +5,7 @@ import { useAppearance } from '@/design/settings'
 import { cn } from '@/lib/cn'
 import { GLASS_REFRACT_SCALE_MULTIPLIER, resolveGlassDispersion, useGlassTuning } from '@/design/glassTuning'
 import { glassBackdropProbe } from './backdrop'
+import { useBackdropMotion } from './backdropMotion'
 import { resolveAdaptiveTint } from './legibilityLevel'
 import { useElasticPress } from './elasticPress'
 import { MovingGlassBackdrop } from './MovingGlassBackdrop'
@@ -65,11 +66,19 @@ export function Glass<T extends Tag = 'div'>({
   const tone = !flat && mode === 'refract' && supportsSvgBackdropRefraction()
   const on = tone && !suspendRefract && moving !== 'suspend'
   const tuningDispersion = resolveGlassDispersion(t)
+  const hasDynamicDispersion =
+    on &&
+    !moving &&
+    lens?.dispersion === undefined &&
+    lens?.abbeNumber === undefined &&
+    (tuningDispersion.dispersion > 0 || tuningDispersion.abbeNumber > 0)
+  const motionActive = useBackdropMotion(hasDynamicDispersion)
+  const backdropMoving = Boolean(moving) || motionActive
   const o: LensOptions = {
     bezel: lens?.bezel ?? t.bezel,
     strength: lens?.strength ?? t.strength,
-    dispersion: lens?.dispersion ?? (moving || lens?.abbeNumber ? 0 : tuningDispersion.dispersion),
-    abbeNumber: lens?.abbeNumber ?? (moving || lens?.dispersion !== undefined ? 0 : tuningDispersion.abbeNumber),
+    dispersion: lens?.dispersion ?? (backdropMoving || lens?.abbeNumber ? 0 : tuningDispersion.dispersion),
+    abbeNumber: lens?.abbeNumber ?? (backdropMoving || lens?.dispersion !== undefined ? 0 : tuningDispersion.abbeNumber),
     rimReflection: lens?.rimReflection ?? (moving === 'suspend' ? 0 : t.rimReflection),
     scaleMultiplier: lens?.scaleMultiplier ?? GLASS_REFRACT_SCALE_MULTIPLIER,
     profile: lens?.profile ?? t.profile,

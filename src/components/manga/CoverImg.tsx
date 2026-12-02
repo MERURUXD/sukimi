@@ -1,6 +1,7 @@
 import { ImageOff } from 'lucide-react'
 import { useCallback, useRef, useState, type ImgHTMLAttributes } from 'react'
 import { refreshAccessToken, tokenExpiring, tokenRecentlyApplied, useAuth, useAuthChecking } from '@/api/auth'
+import { resetOnUserContext } from '@/api/userContext'
 import { useBackdropImage } from '@/components/glass/backdrop'
 import { onCoverVisibility } from '@/lib/coverVisibility'
 import { CoverSkeleton } from './CoverSkeleton'
@@ -20,6 +21,19 @@ import { CoverSkeleton } from './CoverSkeleton'
  */
 /** 挂载后这么快就载入的封面算缓存命中，直接显示不渐显 */
 const CACHED_MS = 100
+/** 本次会话已成功载入过的封面地址（LRU 上限 1000）：重挂载时免去骨架闪烁与超时渐显 */
+const MAX_SEEN_COVERS = 1000
+const seenCovers = new Set<string>()
+resetOnUserContext(() => seenCovers.clear())
+
+function rememberCover(src: string) {
+  if (seenCovers.has(src)) seenCovers.delete(src)
+  else if (seenCovers.size >= MAX_SEEN_COVERS) {
+    const oldest = seenCovers.values().next().value
+    if (oldest !== undefined) seenCovers.delete(oldest)
+  }
+  seenCovers.add(src)
+}
 
 export function CoverImg({ src, ...rest }: { src: string | null | undefined } & Omit<ImgHTMLAttributes<HTMLImageElement>, 'src'>) {
   const [failed, setFailed] = useState<string | null>(null)
@@ -39,7 +53,10 @@ export function CoverImg({ src, ...rest }: { src: string | null | undefined } & 
     cancelVisibility.current = undefined
     const current = el?.getAttribute('src')
     mounted.current = current ? { src: current, at: performance.now() } : null
-    if (current && el!.complete && el!.naturalWidth > 0) setLoaded((l) => (l?.src === current ? l : { src: current, fade: false }))
+    if (current && el!.complete && el!.naturalWidth > 0) {
+      rememberCover(current)
+      setLoaded((l) => (l?.src === current ? l : { src: current, fade: false }))
+    }
   }, [])
 
   if (!src || failed === src) {
@@ -50,8 +67,9 @@ export function CoverImg({ src, ...rest }: { src: string | null | undefined } & 
     )
   }
   if (checking || renewing) return <CoverSkeleton />
-  const ready = loaded?.src === src
   const retry = deferred === src
+  const seen = !retry && seenCovers.has(src)
+  const ready = loaded?.src === src || seen
   return (
     <>
       {!ready && <CoverSkeleton />}
@@ -61,15 +79,16 @@ export function CoverImg({ src, ...rest }: { src: string | null | undefined } & 
         ref={attach}
         src={src}
         alt=""
-        decoding="async"
+        // 会话内已看过的封面走浏览器默认解码，返回书库动画首帧不跳过绘制
+        decoding={seen ? 'auto' : 'async'}
         draggable={false}
-        data-cover={ready ? (loaded.fade ? 'fade' : 'done') : 'loading'}
+        data-cover={ready ? (loaded?.src === src && loaded.fade ? 'fade' : 'done') : 'loading'}
         onLoad={(e) => {
+          rememberCover(src)
           if (loaded?.src === src) return
           cancelVisibility.current?.()
-          // 挂载时没在内存缓存里、要从磁盘缓存解码的封面也是异步载入（比如从详情页返回书库），
-          // 但几十毫秒就好，占位几乎看不见，再补 0.4s 渐显反而像没加载出来
-          if (mounted.current?.src === src && performance.now() - mounted.current.at < CACHED_MS) {
+          // 本次会话已载入过、或挂载后很快从磁盘缓存解码的封面直接显示，不补 0.4s 渐显
+          if (seen || (mounted.current?.src === src && performance.now() - mounted.current.at < CACHED_MS)) {
             setLoaded({ src, fade: false })
             return
           }
@@ -80,6 +99,7 @@ export function CoverImg({ src, ...rest }: { src: string | null | undefined } & 
           })
         }}
         onError={() => {
+          seenCovers.delete(src)
           const { status } = useAuth.getState()
           if (retry) return setFailed(src)
           if (status === 'signedIn' && tokenRecentlyApplied()) {
