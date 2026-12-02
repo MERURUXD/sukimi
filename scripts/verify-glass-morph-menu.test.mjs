@@ -505,13 +505,6 @@ test('Sessile overlay renderer (createGlassOverlayRenderer): GLSL safePow/transp
   assert.equal(/\?\s*SdfSample\b/.test(OVERLAY_FRAGMENT_SHADER), false, 'avoid struct ternaries for ANGLE/D3D11 compatibility')
   assert.ok(OVERLAY_FRAGMENT_SHADER.includes('outsideMask') && OVERLAY_FRAGMENT_SHADER.includes('inset < 5.0'), 'overlay shader must keep flat interior transparent')
 
-  // Clean-room MPL-2.0 headers across src/components/glass/morph/
-  for (const file of ['refractFilter.tsx']) {
-    const src = readFileSync(new URL(`../src/components/glass/morph/${file}`, import.meta.url), 'utf8')
-    assert.ok(src.includes('SPDX-License-Identifier: MPL-2.0'), `${file} must declare MPL-2.0`)
-    assert.equal(src.includes('GPL-3.0'), false, `${file} must not carry GPL-3.0 header`)
-  }
-
   // Automatic 2D Canvas fallback when WebGL2 is unavailable
   const calls = []
   const fake2d = {
@@ -744,7 +737,7 @@ test('contour extractFieldContourPath: 128-step bisected Marching Squares achiev
   )
 })
 
-test('Route B3 MorphRefractFilter helpers & Popover integration contracts', () => {
+test('Route B3 refraction helpers & Popover / ContextMenu integration contracts', () => {
   const { buildCircularBevelTable, buildColorOpticsMatrix, buildContourAlphaDataUrl } = coreInternal
   const {
     parseCssFilterOptics,
@@ -872,31 +865,27 @@ test('Route B3 MorphRefractFilter helpers & Popover integration contracts', () =
   const decoded = decodeURIComponent(url.slice('data:image/svg+xml;charset=utf-8,'.length))
   assert.ok(decoded.includes('viewBox="0 0 120 80"') && decoded.includes('fill="white"'))
 
-  // Popover places backdrop-filter: url(#...) on unclipped morphBackdropRef sibling while morphGlassRef keeps clipPath veil
+  // 形变层不再自己拼一套玻璃管线：折射滤镜、叠加层和底色都交给 Sessile 的控制器，落点取自面板静态玻璃登记的输入
   const popoverSrc = readFileSync(new URL('../src/components/ui/Popover.tsx', import.meta.url), 'utf8')
   const contextMenuSrc = readFileSync(new URL('../src/components/ui/ContextMenu.tsx', import.meta.url), 'utf8')
   const glassSrc = readFileSync(new URL('../src/components/glass/Glass.tsx', import.meta.url), 'utf8')
-  assert.ok(popoverSrc.includes('morphBackdropRef'), 'Popover must mount separate unclipped morphBackdropRef for Route B3')
-  assert.ok(popoverSrc.includes('<MorphRefractFilter'), 'Popover must render MorphRefractFilter')
-  assert.ok(popoverSrc.includes('profile={tuning.profile}') && popoverSrc.includes('ior={tuning.ior}'), 'Popover must forward Snell profile & ior from glassTuning')
-  assert.ok(contextMenuSrc.includes('profile={tuning.profile}') && contextMenuSrc.includes('ior={tuning.ior}'), 'ContextMenu must forward Snell profile & ior from glassTuning')
+  for (const [name, src] of [['Popover', popoverSrc], ['ContextMenu', contextMenuSrc]]) {
+    assert.ok(src.includes('morphBackdropRef'), `${name} must mount a separate unclipped refract layer for Route B3`)
+    assert.ok(
+      src.includes('createMorphSurface(') && src.includes('morphSurfaceFrame(') && src.includes('getRestingSurface(panelEl)'),
+      `${name} must drive its morph through the shared Sessile surface controller, landing on the panel's resting surface`,
+    )
+    assert.ok(
+      !/createRefractFilterController|createGlassOverlayRenderer|interpolateCssGlassSurfaceToMaterial|GLASS_REFRACT_SCALE_MULTIPLIER/.test(src),
+      `${name} must not rebuild refraction, overlay or material on its own`,
+    )
+  }
   assert.ok(
-    popoverSrc.includes('abbeNumber={moving ? 0 : morphDispersion.abbeNumber}') &&
-      popoverSrc.includes('rimReflection={tuning.rimReflection}') &&
-      contextMenuSrc.includes('abbeNumber={moving ? 0 : morphDispersion.abbeNumber}') &&
-      contextMenuSrc.includes('rimReflection={tuning.rimReflection}') &&
-      glassSrc.includes('abbeNumber:') &&
-      glassSrc.includes("rimReflection: lens?.rimReflection ?? (moving === 'suspend' ? 0 : t.rimReflection)"),
-    'Static Glass, Popover, and ContextMenu must forward Cauchy abbeNumber (zeroed under MovingGlassBackdrop) and keep rimReflection active unless suspended',
-  )
-  assert.ok(
-    popoverSrc.includes('scaleMultiplier={GLASS_REFRACT_SCALE_MULTIPLIER}') &&
-      contextMenuSrc.includes('scaleMultiplier={GLASS_REFRACT_SCALE_MULTIPLIER}') &&
+    glassSrc.includes('abbeNumber:') &&
+      glassSrc.includes("rimReflection: lens?.rimReflection ?? (moving === 'suspend' ? 0 : t.rimReflection)") &&
       glassSrc.includes('GLASS_REFRACT_SCALE_MULTIPLIER'),
-    'Static Glass, Popover, and ContextMenu must share GLASS_REFRACT_SCALE_MULTIPLIER so refraction amplitude stays identical',
+    'Static Glass must forward Cauchy abbeNumber, keep rimReflection active unless suspended, and apply GLASS_REFRACT_SCALE_MULTIPLIER',
   )
-  assert.match(popoverSrc, /refractHandle\??\.updateFrame\(/, 'Popover must drive MorphRefractFilter per frame')
-  assert.ok(popoverSrc.includes('interpolateCssGlassSurfaceToMaterial'), 'Popover must derive overlay styles from live computed CSS')
   const glyphHostIdx = popoverSrc.indexOf('ref={glyphHostRef}')
   const morphSurfaceIdx = popoverSrc.indexOf('ref={morphSurfaceRef}')
   const morphBackdropIdx = popoverSrc.indexOf('ref={morphBackdropRef}')
@@ -924,11 +913,6 @@ test('Route B3 MorphRefractFilter helpers & Popover integration contracts', () =
     popoverSrc.includes('useAppearance((s) => s.popoverMotion)') && /reduced\s*=\s*systemReduced\s*\|\|\s*!popoverMotion/.test(popoverSrc),
     'Popover must disable morph transition when popoverMotion setting is turned off',
   )
-  const refractFilterSrc = readFileSync(new URL('../src/components/glass/morph/refractFilter.tsx', import.meta.url), 'utf8')
-  assert.ok(
-    refractFilterSrc.includes('createRefractFilterController') && refractFilterSrc.includes('updateConfig'),
-    'MorphRefractFilter must delegate the SVG graph to @sessile/dom and sync glass tuning into it',
-  )
   const { document } = new JSDOM('<!doctype html><body></body>').window
   const filter = dom.createRefractFilterController({ id: 'morph-test', document, bezel: 30, strength: 1.32, profile: 'squircle', ior: 1.5, dispersion: 0 })
   filter.mount()
@@ -945,12 +929,12 @@ test('Route B3 MorphRefractFilter helpers & Popover integration contracts', () =
     Number(document.querySelector('#morph-test feDisplacementMap').getAttribute('scale')),
     2 * 12 * expectedLut.maxDisplacementRatio,
     1e-9,
-    'MorphRefractFilter must resolve per-frame bezel and Snell LUT scale cleanly',
+    'Route B3 filter must resolve per-frame bezel and Snell LUT scale cleanly',
   )
   assert.equal(
     document.querySelector('#morph-test feGaussianBlur[in="refractRaw"]')?.getAttribute('stdDeviation'),
     '0.5',
-    'MorphRefractFilter must include 0.5px post-refraction smoothing matching resting Glass',
+    'Route B3 filter must include 0.5px post-refraction smoothing',
   )
   // 0.5.0: c2-squircle + Cauchy dispersion (abbeNumber) + Route B3 outward rim reflection
   filter.updateConfig({ profile: 'c2-squircle', abbeNumber: 24, dispersion: 0, rimReflection: 0.3 })
@@ -1564,5 +1548,226 @@ test('Glass surface lifecycle & backdropMotion: avoids duplicate mount refresh, 
     else globalThis.getComputedStyle = saved.getComputedStyle
     if (saved.actEnv === undefined) delete globalThis.IS_REACT_ACT_ENVIRONMENT
     else globalThis.IS_REACT_ACT_ENVIRONMENT = saved.actEnv
+  }
+})
+
+test('Morph hand-off: the last morph frame lands on the resting glass material, refraction config, legibility and sample box', async () => {
+  const jsdom = new JSDOM('<!doctype html><html><body data-theme="dark"><div id="root"></div></body></html>')
+  const win = jsdom.window
+  // JSDOM 没有画布上下文；叠加层退回空操作，这里只比较交给它的材质
+  win.HTMLCanvasElement.prototype.getContext = () => null
+  const saved = { window: globalThis.window, document: globalThis.document, CSS: globalThis.CSS }
+  globalThis.window = win
+  globalThis.document = win.document
+  // 让能力探测当作 Chromium，走 Route B3 折射
+  globalThis.CSS = { supports: () => true }
+  const { resetCapabilityCache } = await vite.ssrLoadModule('@sessile/dom/internal')
+  resetCapabilityCache()
+
+  const rendered = new Map()
+  const originalRender = dom.GlassSurfaceController.prototype.render
+  dom.GlassSurfaceController.prototype.render = function (frame) {
+    rendered.set(this, frame)
+    return originalRender.call(this, frame)
+  }
+  const disposers = []
+  try {
+    const surface = await vite.ssrLoadModule('/src/components/glass/surface.ts')
+    const { createGlassLegibility } = await vite.ssrLoadModule('@sessile/dom/legibility')
+    const morph = await vite.ssrLoadModule('/src/components/glass/morph/hybridSurface.ts')
+    const doc = win.document
+    const root = doc.getElementById('root')
+
+    const glass = {
+      material: {
+        ...core.DEFAULT_OPTICAL_MATERIALS.dark.frosted,
+        blur: 2,
+        saturation: 1.6,
+        tintRgba: [0.12, 0.12, 0.13, 0.32],
+        hairlineWidth: 0.5,
+        borderWidth: 1,
+        borderRgba: [1, 1, 1, 0.14],
+        shadowAlpha: 0,
+      },
+      shadow: { shadowBlur: 60, shadowOffsetY: 24, shadowAlpha: 0.45 },
+      theme: 'dark',
+      veilOptics: { brightness: 0.76, contrast: 1, contrastFirst: false },
+      foreground: [1, 1, 1],
+    }
+    const refraction = { bezel: 30, strength: 1.32, dispersion: 8, abbeNumber: 0, rimReflection: 0.3, scaleMultiplier: 2.7, profile: 'squircle', ior: 1.5 }
+    // 静息面板的边框盒（页面坐标，带小数），1px 边框，24px 圆角
+    const card = { x: 100.25, y: 60.5, width: 220, height: 180.75 }
+    const radius = 24
+
+    // 落定的形变几何：点菜单从点击处展开，步进到 open
+    const point = { x: 140, y: 52 }
+    const motion = presets.createPopoverMorphController({ reducedMotion: false })
+    const anchorConfig = {
+      anchorRect: { x: point.x, y: point.y, width: 0, height: 0 },
+      placement: 'belowPoint',
+      bareSource: true,
+      inflateBareAnchor: true,
+      viewportSize: { width: 1280, height: 800 },
+    }
+    const panelConfig = { size: { width: card.width, height: card.height }, targetRectOverride: card, restingRadius: radius }
+    motion.open(false)
+    for (let i = 0; i < 400 && motion.getState().phase !== 'open'; i++) motion.step(1 / 120)
+    assert.equal(motion.getState().phase, 'open')
+    const geometry = motion.evaluateGeometry(anchorConfig, panelConfig)
+    motion.dispose()
+    assert.equal(geometry.styleMix, 1, 'settled geometry must have finished the style blend')
+    const bounds = morph.computeTransitionBounds(
+      { x: point.x - presets.POPOVER_MORPH_DEFAULTS.bareAnchorInflateX, y: point.y - presets.POPOVER_MORPH_DEFAULTS.bareAnchorInflateY, width: presets.POPOVER_MORPH_DEFAULTS.bareAnchorInflateX * 2, height: presets.POPOVER_MORPH_DEFAULTS.bareAnchorInflateY * 2 },
+      card,
+    )
+
+    for (const { mode, legible } of [{ mode: 'refract' }, { mode: 'frosted' }, { mode: 'refract', legible: true }]) {
+      const id = `${mode}${legible ? '-legible' : ''}`
+      // 静态玻璃：宿主自己采样（backdropTarget: 'container'），帧由 surface.ts 的同一个函数生成
+      const host = doc.createElement('div')
+      root.appendChild(host)
+      const rest = new dom.GlassSurfaceController({
+        container: host,
+        backdropTarget: 'container',
+        observeResize: false,
+        filterId: `rest-${id}`,
+        mode,
+        theme: 'dark',
+        overlayRenderer: { mount: () => ({ webgl2: false, floatFbo: false, maxTextureSize: 0 }), render() {}, clear() {}, dispose() {} },
+      })
+      disposers.push(() => rest.dispose())
+      if (legible) {
+        // 白字压在亮背景上：自适应底色要加膜、加模糊、压折射
+        rest.setLegibility(createGlassLegibility({ foreground: [1, 1, 1], tier: 'legible' }))
+        rest.setBackdropTelemetry({ lumaHigh: 0.95, lumaLow: 0.7, chroma: 0.1, detail: 0.6 })
+      }
+      const restFrame = surface.restingSurfaceFrame(glass, { x: -1, y: -1, width: card.width, height: card.height }, radius, refraction)
+      rest.render(restFrame)
+      const legibility = rest.getLegibilityParams()
+      if (legible) {
+        assert.ok(legibility && legibility.veilRgba[3] > glass.material.tintRgba[3], 'bright backdrop must thicken the resting veil')
+      }
+
+      // 形变层：宿主提供的三层，落点就是同一份静息输入
+      const refractEl = doc.createElement('div')
+      const veilEl = doc.createElement('div')
+      const canvasEl = doc.createElement('canvas')
+      root.append(refractEl, veilEl, canvasEl)
+      const layers = morph.createMorphSurface({ refractBackdrop: refractEl, veil: veilEl, overlayCanvas: canvasEl }, `morph-${id}`)
+      disposers.push(() => layers.dispose())
+      const target = { glass, refraction, mode, legibility }
+      morph.renderMorphSurface(layers, target.mode, morph.morphSurfaceFrame({
+        field: geometry.field,
+        bounds,
+        styleMix: geometry.styleMix,
+        target,
+        start: morph.bareMorphStart(glass),
+        opacity: 1,
+        blurBumpPx: 0,
+      }))
+
+      const restRendered = rendered.get(rest)
+      const morphRendered = rendered.get(layers)
+      // 材质：除外投影（静息时由 CSS 画、形变时由叠加层按同一份 CSS 读数画）外逐项相同
+      const { shadowBlur, shadowOffsetY, shadowAlpha, ...morphRest } = morphRendered.material
+      const { shadowBlur: _b, shadowOffsetY: _o, shadowAlpha: _a, ...restRest } = restRendered.material
+      assert.deepEqual(morphRest, restRest, `${id}: morph landing material must equal the resting material`)
+      assert.deepEqual({ shadowBlur, shadowOffsetY, shadowAlpha }, glass.shadow, `${id}: morph overlay must paint the resting CSS drop shadow`)
+      assert.equal(restRendered.material.shadowAlpha, 0)
+      assert.deepEqual(morphRendered.veilOptics, restRendered.veilOptics, `${id}: veil optics must match`)
+      assert.equal(morphRendered.refraction, restRendered.refraction, `${id}: refraction config must be the very same object`)
+      assert.equal(morphRendered.theme, restRendered.theme)
+      assert.equal(layers.getEffectiveMode(), rest.getEffectiveMode(), `${id}: morph must follow the resting mode`)
+
+      if (mode === 'refract') {
+        // 采样盒：形变折射层就是静息面板不取整的边框盒，与静态宿主自身采样的盒子一致
+        assert.equal(refractEl.style.visibility, 'visible')
+        assert.equal(refractEl.style.width, `${card.width}px`)
+        assert.equal(refractEl.style.height, `${card.height}px`)
+        assert.equal(refractEl.style.transform, `translate3d(${card.x}px, ${card.y}px, 0px)`)
+        assert.ok(host.style.backdropFilter.includes(`#rest-${id}`), 'resting host samples its own border box')
+        // 同一张位移图与同一组滤镜参数：两个 SVG 滤镜除 id 外逐字相同
+        const restFilter = doc.getElementById(`rest-${id}`)
+        const morphFilter = doc.getElementById(`morph-${id}`)
+        assert.ok(restFilter && morphFilter, 'both surfaces must mount their Route B3 filter')
+        const normalize = (el, id) => el.outerHTML.replaceAll(id, '#ID#')
+        assert.equal(normalize(morphFilter, `morph-${id}`), normalize(restFilter, `rest-${id}`), 'morph and resting Route B3 filters must be identical')
+        assert.equal(veilEl.style.background, host.style.background, 'refract tint must match')
+      } else {
+        assert.equal(refractEl.style.visibility, 'hidden')
+        assert.equal(veilEl.style.backdropFilter, host.style.backdropFilter, 'frosted backdrop filter must match')
+        assert.equal(veilEl.style.background, host.style.background, 'frosted tint must match')
+      }
+    }
+
+    // 实际画出的最后一帧是 open 之前最后一个 opening 帧（到 open 时形变层已清空，交还静态玻璃）。
+    // 点菜单、面板盖住触发器的 Popover、淡入的 Popover 在这一帧都已收拢成单个圆角矩形：
+    // 折射采样盒是面板不取整的边框盒（不按设备像素外扩），材质只差弹簧收尾的余量
+    const scenarios = [
+      ['context menu', anchorConfig, false, null],
+      [
+        'popover over its glass trigger',
+        { anchorRect: { x: 284.25, y: 64, width: 36, height: 36 }, placement: 'overAnchorEnd', bareSource: false, inflateBareAnchor: false, externalTrigger: false, viewportSize: { width: 1280, height: 800 } },
+        true,
+        { ...glass, material: { ...glass.material, tintRgba: [0.2, 0.2, 0.22, 0.2], blur: 3 }, shadow: { shadowBlur: 14, shadowOffsetY: 4, shadowAlpha: 0.22 } },
+      ],
+      [
+        'faded popover',
+        { anchorRect: { x: 280, y: 68, width: 40, height: 40 }, placement: 'overAnchorEnd', bareSource: true, inflateBareAnchor: true, externalTrigger: false, viewportSize: { width: 1280, height: 800 } },
+        false,
+        null,
+      ],
+    ]
+    const px = (v) => Number.parseFloat(v)
+    for (const [name, anchors, controlSource, triggerGlass] of scenarios) {
+      const m = presets.createPopoverMorphController({ reducedMotion: false })
+      m.open(controlSource)
+      let last = null
+      for (let i = 0; i < 400 && m.getState().phase !== 'open'; i++) {
+        if (m.step(1 / 120).phase === 'opening') last = m.evaluateGeometry(anchors, panelConfig)
+      }
+      m.dispose()
+      assert.ok(last, `${name}: must render opening frames`)
+      const refractEl = doc.createElement('div')
+      const veilEl = doc.createElement('div')
+      const canvasEl = doc.createElement('canvas')
+      root.append(refractEl, veilEl, canvasEl)
+      const layers = morph.createMorphSurface({ refractBackdrop: refractEl, veil: veilEl, overlayCanvas: canvasEl }, `morph-last-${name.replaceAll(' ', '-')}`)
+      disposers.push(() => layers.dispose())
+      const target = { glass, refraction, mode: 'refract', legibility: null }
+      morph.renderMorphSurface(layers, 'refract', morph.morphSurfaceFrame({
+        field: last.field,
+        bounds,
+        styleMix: last.styleMix,
+        target,
+        start: triggerGlass ? morph.glassMorphStart(triggerGlass) : morph.bareMorphStart(glass),
+        opacity: 1,
+        blurBumpPx: 0,
+      }))
+      const [, tx, ty] = /translate3d\(([-\d.]+)px, ([-\d.]+)px/.exec(refractEl.style.transform) ?? []
+      for (const [label, actual, expected] of [
+        ['x', px(tx), card.x],
+        ['y', px(ty), card.y],
+        ['width', px(refractEl.style.width), card.width],
+        ['height', px(refractEl.style.height), card.height],
+      ]) {
+        approx(actual, expected, 0.01, `${name}: last frame refract ${label}`)
+      }
+      const landing = morph.morphLandingMaterial(glass)
+      const drawn = rendered.get(layers).material
+      for (const [key, value] of Object.entries(landing)) {
+        if (typeof value === 'number') approx(drawn[key], value, 1e-3, `${name}: last frame material.${key}`)
+      }
+      for (let i = 0; i < 4; i++) approx(drawn.tintRgba[i], landing.tintRgba[i], 1e-3, `${name}: last frame tint[${i}]`)
+    }
+  } finally {
+    for (const dispose of disposers) dispose()
+    dom.GlassSurfaceController.prototype.render = originalRender
+    resetCapabilityCache()
+    jsdom.window.close()
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete globalThis[key]
+      else globalThis[key] = value
+    }
   }
 })

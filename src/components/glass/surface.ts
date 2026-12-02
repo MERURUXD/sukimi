@@ -10,18 +10,18 @@
  *   上下文上限，形变层也走这一个，静态与形变的边缘出自同一个着色器。
  * - 宿主不能是滚动容器：叠加层是宿主的子节点，会被裁到内边距盒并跟着内容滚走。需要滚动时在
  *   玻璃里面另放一层滚动容器。
- * - 材质从宿主静息时的 CSS（底色、描边、内发光、--g-veil）读出，className 上的覆盖照样生效；
- *   形变层也用同一个读取函数，收尾交接时不会跳变。
+ * - 材质从宿主静息时的 CSS（底色、描边、内发光、--g-veil）读出，className 上的覆盖照样生效。
+ *   每块玻璃最近一次绘制的输入登记在 getRestingSurface 里，形变层直接拿它当落点，收尾交接时不会跳变。
  */
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from 'react'
 import {
   parseCssFilterOptics,
   tryParseCssRgba,
   type BackdropVeilOptics,
-  type GlassFieldState,
   type OpticalMaterial,
   type ThemeMode,
 } from '@sessile/core'
+import type { LegibilityParams } from '@sessile/core/legibility'
 import { createGlassOverlayRenderer } from '@sessile/core/overlay'
 import {
   GlassSurfaceController,
@@ -29,7 +29,9 @@ import {
   readElementGlassSurface,
   resolveElementTheme,
   type GlassLegibilityOptions,
+  type GlassSurfaceFrame,
   type RefractFilterConfig,
+  type SurfaceRenderMode,
 } from '@sessile/dom'
 import { createGlassLegibility } from '@sessile/dom/legibility'
 
@@ -68,8 +70,13 @@ export function readRestingStyles<T>(el: HTMLElement, read: () => T): T {
   }
 }
 
+export type DropShadow = Pick<OpticalMaterial, 'shadowBlur' | 'shadowOffsetY' | 'shadowAlpha'>
+
 export interface RestingGlass {
+  /** 叠加层材质；外投影由 CSS 画在宿主盒外，这里 shadowAlpha 为 0 */
   material: OpticalMaterial
+  /** 同一次读取得到的 CSS 外投影。形变期间宿主的 box-shadow 被关掉，由形变叠加层按它来画 */
+  shadow: DropShadow
   theme: ThemeMode
   /** 折射档的提亮 / 压暗（--g-veil），作用在模糊和饱和之后 */
   veilOptics?: BackdropVeilOptics
@@ -94,10 +101,12 @@ export function readRestingGlass(el: HTMLElement, o: { blur: number | null; satu
     const material = buildMaterialFromCssSurface(measured, { theme })
     if (o.blur !== null) material.blur = o.blur
     if (o.saturate !== null) material.saturation = o.saturate
+    const shadow: DropShadow = { shadowBlur: material.shadowBlur, shadowOffsetY: material.shadowOffsetY, shadowAlpha: material.shadowAlpha }
     // 外投影由 CSS 画在宿主盒外，叠加层只负责形状内部
     material.shadowAlpha = 0
     return {
       material,
+      shadow,
       theme,
       veilOptics: veil ? parseCssFilterOptics(veil) : undefined,
       foreground: resolveForeground(cs.color, theme),
@@ -152,7 +161,60 @@ export interface GlassSurfaceOptions {
   styleKey: string
 }
 
-const surfaces = new WeakMap<Element, GlassSurfaceController>()
+/**
+ * 静态玻璃最近一次绘制所用的输入。形变层直接拿它当落点（材质、折射配置、模式与可读性），
+ * 不再另读 CSS 或另算参数，交接时两边是同一份数据。
+ */
+export interface RestingSurface {
+  glass: RestingGlass
+  refraction: Partial<RefractFilterConfig>
+  mode: SurfaceRenderMode
+  /** 控制器当前解析出的可读性响应（活对象，随它提交更新）；未开启自适应底色时为 null */
+  legibility: Readonly<LegibilityParams> | null
+}
+
+interface SurfaceRecord {
+  controller: GlassSurfaceController
+  glass: RestingGlass | null
+  refraction: Partial<RefractFilterConfig>
+}
+
+const surfaces = new WeakMap<Element, SurfaceRecord>()
+
+/** 宿主上绘制过的静态玻璃；从未绘制（一直隐藏）或未启用（纯色档、flat）时为 null */
+export function getRestingSurface(el: Element | null | undefined): RestingSurface | null {
+  const record = el ? surfaces.get(el) : undefined
+  if (!record?.glass) return null
+  return {
+    glass: record.glass,
+    refraction: record.refraction,
+    mode: record.controller.getMode(),
+    legibility: record.controller.getLegibilityParams(),
+  }
+}
+
+/** 静态玻璃的一帧：单个圆角矩形，styleMix 1（毛玻璃档的柔和内发光），采样盒就是宿主边框盒 */
+export function restingSurfaceFrame(
+  glass: RestingGlass,
+  box: { x: number; y: number; width: number; height: number },
+  radius: number,
+  refraction: Partial<RefractFilterConfig>,
+): GlassSurfaceFrame {
+  return {
+    field: {
+      primitives: [{ id: 'glass', center: { x: box.x + box.width / 2, y: box.y + box.height / 2 }, size: { width: box.width, height: box.height }, radius }],
+      blendK: 0,
+      styleMix: 1,
+    },
+    // 外描边画在形状外侧，叠加层外扩它的宽度再加 1px 抗锯齿，否则会被裁掉，形变收尾时这条线会消失
+    bounds: outset(box, Math.ceil(glass.material.hairlineWidth + 1)),
+    refractBounds: box,
+    material: glass.material,
+    theme: glass.theme,
+    veilOptics: glass.veilOptics,
+    refraction,
+  }
+}
 
 /**
  * 不取整的边框盒尺寸。offsetWidth / clientLeft 会取整，而静态玻璃和形变层的几何都按小数画，
@@ -170,11 +232,6 @@ function isScrollContainer(cs: CSSStyleDeclaration): boolean {
 
 function outset(box: { x: number; y: number; width: number; height: number }, px: number) {
   return { x: box.x - px, y: box.y - px, width: box.width + 2 * px, height: box.height + 2 * px }
-}
-
-/** 宿主上的控制器；形变层借它的可读性参数，让过渡和静息一致 */
-export function getGlassSurface(el: Element | null | undefined): GlassSurfaceController | null {
-  return (el && surfaces.get(el)) || null
 }
 
 function refractionKeyOf(r: Partial<RefractFilterConfig>): string {
@@ -242,6 +299,7 @@ export function useGlassSurface(host: RefObject<HTMLElement | null>, o: GlassSur
         sync(false, true)
       },
     })
+    const record: SurfaceRecord = { controller, glass: null, refraction: optionsRef.current.refraction }
     const initialSize = controller.getContainerSize()
     if (initialSize) hostSize = initialSize
     const overlay = controller.getElements().overlayCanvas
@@ -283,24 +341,11 @@ export function useGlassSurface(host: RefObject<HTMLElement | null>, o: GlassSur
       } else if (!force && hasDrawn && rKey === appliedRefractionKey) {
         return
       }
-      const field: GlassFieldState = {
-        primitives: [{ id: 'glass', center: { x: box.x + box.width / 2, y: box.y + box.height / 2 }, size: { width: box.width, height: box.height }, radius }],
-        blendK: 0,
-        // 静息材质是毛玻璃档，内发光取自 CSS 的 inset 阴影：画成均匀的柔和内边光，和形变层的 open 状态一致
-        styleMix: 1,
-      }
       appliedRefractionKey = rKey
       hasDrawn = true
-      controller.render({
-        field,
-        // 外描边画在形状外侧，叠加层外扩它的宽度再加 1px 抗锯齿，否则会被裁掉，形变收尾时这条线会消失
-        bounds: outset(box, Math.ceil(resting.material.hairlineWidth + 1)),
-        refractBounds: box,
-        material: resting.material,
-        theme: resting.theme,
-        veilOptics: resting.veilOptics,
-        refraction: opts.refraction,
-      })
+      record.glass = resting
+      record.refraction = opts.refraction
+      controller.render(restingSurfaceFrame(resting, box, radius, opts.refraction))
     }
 
     const sync = (isInitial: boolean, measure = false) => {
@@ -384,7 +429,7 @@ export function useGlassSurface(host: RefObject<HTMLElement | null>, o: GlassSur
       }
     }
 
-    surfaces.set(el, controller)
+    surfaces.set(el, record)
     controllerRef.current = controller
     syncRef.current = () => sync(false)
     ready = true
