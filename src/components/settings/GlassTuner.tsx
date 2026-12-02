@@ -4,12 +4,20 @@ import type { RefractionProfileName } from '@sessile/core'
 import { Glass } from '@/components/glass/Glass'
 import { GlassSlider } from '@/components/ui/GlassSlider'
 import { Seg } from '@/components/ui/Seg'
-import { GLASS_PARAMS, GLASS_PROFILES, presetDefaults, useGlassTuning } from '@/design/glassTuning'
+import {
+  ABBE_NUMBER_RANGE,
+  DEFAULT_ABBE_NUMBER,
+  GLASS_PARAMS,
+  GLASS_PROFILES,
+  presetDefaults,
+  useGlassTuning,
+} from '@/design/glassTuning'
 import { cn } from '@/lib/cn'
 import { t as tl } from '@/i18n'
 
 const PROFILE_LABEL_KEYS = {
   squircle: 'misc.glass.profileSquircle',
+  'c2-squircle': 'misc.glass.profileC2Squircle',
   circle: 'misc.glass.profileCircle',
   parabolic: 'misc.glass.profileParabolic',
   lip: 'misc.glass.profileLip',
@@ -29,23 +37,94 @@ export function GlassSliders({ className }: { className?: string }) {
         const d = defaults[p.key] as number
         return (
           <Fragment key={p.key}>
-            <label className="flex flex-col gap-1">
-              <span className="flex justify-between gap-3 text-sm">
-                <span>{p.label}</span>
-                <span className="text-muted num">
-                  {v}
-                  {v !== d && <span className="ml-1 text-faint">{tl('misc.glass.defaultValue', { value: d })}</span>}
+            {p.key === 'dispersion' ? (
+              <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-1.5">
+                  <span className="flex justify-between gap-3 text-sm">
+                    <span>{tl('misc.glass.dispersionMode')}</span>
+                    {(t.abbeNumber > 0) !== (defaults.abbeNumber > 0) && (
+                      <span className="text-faint">
+                        {tl('misc.glass.defaultValue', {
+                          value: tl(defaults.abbeNumber > 0 ? 'misc.glass.dispersionCauchy' : 'misc.glass.dispersionLinear'),
+                        })}
+                      </span>
+                    )}
+                  </span>
+                  <Seg<'linear' | 'cauchy'>
+                    glass={false}
+                    label={tl('misc.glass.dispersionMode')}
+                    className="grid w-full grid-cols-2 [&>button]:justify-center [&>button]:px-2"
+                    items={[
+                      { value: 'linear', label: tl('misc.glass.dispersionLinear') },
+                      { value: 'cauchy', label: tl('misc.glass.dispersionCauchy') },
+                    ]}
+                    value={t.abbeNumber > 0 ? 'cauchy' : 'linear'}
+                    onChange={(mode) => t.set({ abbeNumber: mode === 'cauchy' ? DEFAULT_ABBE_NUMBER : 0 })}
+                  />
+                </div>
+                {t.abbeNumber > 0 ? (
+                  <label className="flex flex-col gap-1">
+                    <span className="flex justify-between gap-3 text-sm">
+                      <span>{tl('misc.glass.abbeNumber')}</span>
+                      <span className="text-muted num">
+                        {t.abbeNumber}
+                        {t.abbeNumber !== defaults.abbeNumber && (
+                          <span className="ml-1 text-faint">
+                            {tl('misc.glass.defaultValue', {
+                              value: defaults.abbeNumber > 0 ? defaults.abbeNumber : tl('misc.glass.off'),
+                            })}
+                          </span>
+                        )}
+                      </span>
+                    </span>
+                    <GlassSlider
+                      min={ABBE_NUMBER_RANGE.min}
+                      max={ABBE_NUMBER_RANGE.max}
+                      step={ABBE_NUMBER_RANGE.step}
+                      value={t.abbeNumber}
+                      onChange={(next) => t.set({ abbeNumber: next })}
+                    />
+                    <span className="text-[13px] text-faint">{tl('misc.glass.abbeNumberHint')}</span>
+                  </label>
+                ) : (
+                  <label className="flex flex-col gap-1">
+                    <span className="flex justify-between gap-3 text-sm">
+                      <span>{p.label}</span>
+                      <span className="text-muted num">
+                        {v}
+                        {v !== d && <span className="ml-1 text-faint">{tl('misc.glass.defaultValue', { value: d })}</span>}
+                      </span>
+                    </span>
+                    <GlassSlider
+                      min={p.min}
+                      max={p.max}
+                      step={p.step}
+                      value={v}
+                      onChange={(next) => t.set({ [p.key]: next })}
+                    />
+                    {p.hint && <span className="text-[13px] text-faint">{p.hint}</span>}
+                  </label>
+                )}
+              </div>
+            ) : (
+              <label className="flex flex-col gap-1">
+                <span className="flex justify-between gap-3 text-sm">
+                  <span>{p.label}</span>
+                  <span className="text-muted num">
+                    {v}
+                    {v !== d && <span className="ml-1 text-faint">{tl('misc.glass.defaultValue', { value: d })}</span>}
+                  </span>
                 </span>
-              </span>
-              <GlassSlider
-                min={p.min}
-                max={p.max}
-                step={p.step}
-                value={v}
-                onChange={(next) => t.set({ [p.key]: next })}
-              />
-              {p.hint && <span className="text-[13px] text-faint">{p.hint}</span>}
-            </label>
+                <GlassSlider
+                  min={p.min}
+                  max={p.max}
+                  step={p.step}
+                  value={v}
+                  onChange={(next) => t.set({ [p.key]: next })}
+                />
+                {p.hint && <span className="text-[13px] text-faint">{p.hint}</span>}
+              </label>
+            )}
             {p.key === 'ior' && (
               <div className="flex flex-col gap-1.5">
                 <span className="flex justify-between gap-3 text-sm">
@@ -59,7 +138,7 @@ export function GlassSliders({ className }: { className?: string }) {
                 <Seg<RefractionProfileName>
                   glass={false}
                   label={tl('misc.glass.profile')}
-                  className="grid w-full grid-cols-4 [&>button]:justify-center [&>button]:px-1"
+                  className="w-full [&>button]:flex-none [&>button]:px-2.5"
                   items={profileItems}
                   value={t.profile}
                   onChange={(profile) => t.set({ profile })}

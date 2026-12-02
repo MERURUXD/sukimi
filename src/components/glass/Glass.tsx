@@ -3,14 +3,17 @@ import { motion, type HTMLMotionProps } from 'motion/react'
 import { supportsSvgBackdropRefraction, type RefractFilterConfig } from '@sessile/dom'
 import { useAppearance } from '@/design/settings'
 import { cn } from '@/lib/cn'
-import { GLASS_REFRACT_SCALE_MULTIPLIER, useGlassTuning } from '@/design/glassTuning'
+import { GLASS_REFRACT_SCALE_MULTIPLIER, resolveGlassDispersion, useGlassTuning } from '@/design/glassTuning'
 import { glassBackdropProbe } from './backdrop'
 import { resolveAdaptiveTint } from './legibilityLevel'
 import { useElasticPress } from './elasticPress'
 import { MovingGlassBackdrop } from './MovingGlassBackdrop'
 import { useGlassSurface } from './surface'
 
-type LensOptions = Pick<RefractFilterConfig, 'bezel' | 'strength' | 'dispersion' | 'scaleMultiplier' | 'profile' | 'ior' | 'caustics'>
+type LensOptions = Pick<
+  RefractFilterConfig,
+  'bezel' | 'strength' | 'dispersion' | 'abbeNumber' | 'rimReflection' | 'scaleMultiplier' | 'profile' | 'ior' | 'caustics'
+>
 
 type Tag = 'div' | 'span' | 'nav' | 'header' | 'section' | 'aside' | 'form' | 'footer' | 'label' | 'button' | 'a'
 
@@ -61,10 +64,13 @@ export function Glass<T extends Tag = 'div'>({
   useElasticPress(host, { enabled: elasticEnabled })
   const tone = !flat && mode === 'refract' && supportsSvgBackdropRefraction()
   const on = tone && !suspendRefract && moving !== 'suspend'
+  const tuningDispersion = resolveGlassDispersion(t)
   const o: LensOptions = {
     bezel: lens?.bezel ?? t.bezel,
     strength: lens?.strength ?? t.strength,
-    dispersion: lens?.dispersion ?? (moving ? 0 : t.dispersion),
+    dispersion: lens?.dispersion ?? (moving || lens?.abbeNumber ? 0 : tuningDispersion.dispersion),
+    abbeNumber: lens?.abbeNumber ?? (moving || lens?.dispersion !== undefined ? 0 : tuningDispersion.abbeNumber),
+    rimReflection: lens?.rimReflection ?? (moving ? 0 : t.rimReflection),
     scaleMultiplier: lens?.scaleMultiplier ?? GLASS_REFRACT_SCALE_MULTIPLIER,
     profile: lens?.profile ?? t.profile,
     ior: lens?.ior ?? t.ior,

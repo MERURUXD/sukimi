@@ -25,6 +25,8 @@ export function MorphRefractFilter({
   bezel,
   strength,
   dispersion,
+  abbeNumber,
+  rimReflection,
   scaleMultiplier,
   profile,
   ior,
@@ -35,6 +37,8 @@ export function MorphRefractFilter({
   bezel: number
   strength: number
   dispersion: number
+  abbeNumber?: number
+  rimReflection?: number
   scaleMultiplier?: number
   profile?: RefractFilterConfig['profile']
   ior?: number
@@ -43,7 +47,7 @@ export function MorphRefractFilter({
 }) {
   const controllerRef = useRef<RefractFilterController | null>(null)
   // 由下面的同步副作用更新，换 id 重建控制器时拿到的是上一次提交的档位参数
-  const configRef = useRef({ bezel, strength, dispersion, scaleMultiplier, profile, ior, caustics })
+  const configRef = useRef({ bezel, strength, dispersion, abbeNumber, rimReflection, scaleMultiplier, profile, ior, caustics })
 
   useLayoutEffect(() => {
     const controller = createRefractFilterController({ id, ...configRef.current })
@@ -56,9 +60,9 @@ export function MorphRefractFilter({
   }, [id])
 
   useLayoutEffect(() => {
-    configRef.current = { bezel, strength, dispersion, scaleMultiplier, profile, ior, caustics }
+    configRef.current = { bezel, strength, dispersion, abbeNumber, rimReflection, scaleMultiplier, profile, ior, caustics }
     controllerRef.current?.updateConfig(configRef.current)
-  }, [bezel, strength, dispersion, scaleMultiplier, profile, ior, caustics])
+  }, [bezel, strength, dispersion, abbeNumber, rimReflection, scaleMultiplier, profile, ior, caustics])
 
   useImperativeHandle(
     ref,

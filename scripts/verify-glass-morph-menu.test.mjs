@@ -881,6 +881,15 @@ test('Route B3 MorphRefractFilter helpers & Popover integration contracts', () =
   assert.ok(popoverSrc.includes('profile={tuning.profile}') && popoverSrc.includes('ior={tuning.ior}'), 'Popover must forward Snell profile & ior from glassTuning')
   assert.ok(contextMenuSrc.includes('profile={tuning.profile}') && contextMenuSrc.includes('ior={tuning.ior}'), 'ContextMenu must forward Snell profile & ior from glassTuning')
   assert.ok(
+    popoverSrc.includes('abbeNumber={moving ? 0 : morphDispersion.abbeNumber}') &&
+      popoverSrc.includes('rimReflection={moving ? 0 : tuning.rimReflection}') &&
+      contextMenuSrc.includes('abbeNumber={moving ? 0 : morphDispersion.abbeNumber}') &&
+      contextMenuSrc.includes('rimReflection={moving ? 0 : tuning.rimReflection}') &&
+      glassSrc.includes('abbeNumber:') &&
+      glassSrc.includes('rimReflection:'),
+    'Static Glass, Popover, and ContextMenu must forward Cauchy abbeNumber and rimReflection consistently and zero them under MovingGlassBackdrop',
+  )
+  assert.ok(
     popoverSrc.includes('scaleMultiplier={GLASS_REFRACT_SCALE_MULTIPLIER}') &&
       contextMenuSrc.includes('scaleMultiplier={GLASS_REFRACT_SCALE_MULTIPLIER}') &&
       glassSrc.includes('GLASS_REFRACT_SCALE_MULTIPLIER'),
@@ -942,6 +951,25 @@ test('Route B3 MorphRefractFilter helpers & Popover integration contracts', () =
     document.querySelector('#morph-test feGaussianBlur[in="refractRaw"]')?.getAttribute('stdDeviation'),
     '0.5',
     'MorphRefractFilter must include 0.5px post-refraction smoothing matching resting Glass',
+  )
+  // 0.5.0: c2-squircle + Cauchy dispersion (abbeNumber) + Route B3 outward rim reflection
+  filter.updateConfig({ profile: 'c2-squircle', abbeNumber: 24, dispersion: 0, rimReflection: 0.3 })
+  filter.updateFrame({
+    bounds: { x: 0, y: 0, width: 80, height: 60 },
+    field: { blendK: 0, primitives: [{ center: { x: 40, y: 30 }, size: { width: 40, height: 24 }, radius: 12 }] },
+    blurSigma: 4,
+    saturate: 1.6,
+    brightness: 1,
+    contrast: 1,
+  })
+  const dispNodes = [...document.querySelectorAll('#morph-test feDisplacementMap')]
+  assert.ok(
+    dispNodes.length >= 4,
+    'Cauchy dispersion (3 RGB passes) + rimReflection (1 outward pass) must mount >= 4 feDisplacementMap nodes',
+  )
+  assert.ok(
+    dispNodes.some((n) => Number(n.getAttribute('scale')) < 0),
+    'rimReflection > 0 must mount negative-scale outward feDisplacementMap for surrounding live-DOM reflection',
   )
   filter.dispose()
 })
@@ -1110,7 +1138,16 @@ test('createRefractMapBuilder: stored PNG validity (>65535B multi-block), inward
     mapScale: 1,
   })
   const tinyPng = decodeStoredRgbaPng(tinyRes.dataUrl)
-  assert.deepEqual(tinyPng.pixelAt(31, 31), { r: 128, g: 128, b: 128, a: 255 }, 'clamped small shape center stays neutral')
+  // 0.5.0: B channel encodes analytical beveled rim mask [128..255]; pixel (31,31) sits at distIn=7.5 < effBezel=8,
+  // so displacement (R,G) stays strictly neutral (128,128) while B may carry tiny inner-bezel residual (>= 128).
+  const tinyCenter = tinyPng.pixelAt(31, 31)
+  assert.deepEqual(
+    { r: tinyCenter.r, g: tinyCenter.g, a: tinyCenter.a },
+    { r: 128, g: 128, a: 255 },
+    'clamped small shape center displacement stays neutral',
+  )
+  assert.ok(tinyCenter.b >= 128 && tinyCenter.b <= 130, `expected near-neutral inner rim mask B, got ${tinyCenter.b}`)
+  assert.ok(leftEdge.b > 128, `0.5.0 bevel pixel must encode rim mask B > 128, got ${leftEdge.b}`)
 
   // 2. Cache reuse: identical or <0.1px jittered geometry hits cache (changed: false)
   build({

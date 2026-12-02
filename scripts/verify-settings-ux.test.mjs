@@ -357,3 +357,65 @@ test('玻璃调参迁移：v3 旧数据（含 falloff）平滑迁移至 v4 并�
   assert.equal(reloaded.ior, 1.75)
   assert.equal(reloaded.profile, 'lip')
 })
+
+test('玻璃调参 0.5.0：补齐 c2-squircle、镜缘环境反射与 Cauchy 阿贝数，兼容旧 v4 存储并防双重色散', () => {
+  const { store, defaults, data, module } = glassFixture('dark')
+  assert.ok(module.GLASS_PROFILES.includes('c2-squircle'))
+  assert.equal(defaults.rimReflection, 0.3)
+  assert.equal(defaults.abbeNumber, 0)
+  assert.equal(module.PRISM_GLASS_DEFAULTS.rimReflection, 0.3)
+  assert.equal(module.PRISM_GLASS_DEFAULTS.abbeNumber, 0)
+
+  // resolveGlassDispersion：线性模式只传 dispersion，物理模式只传 abbeNumber 且不丢失原 dispersion
+  assert.deepEqual({ ...module.resolveGlassDispersion({ dispersion: 8, abbeNumber: 0 }) }, { dispersion: 8, abbeNumber: 0 })
+  assert.deepEqual({ ...module.resolveGlassDispersion({ dispersion: 8, abbeNumber: 24 }) }, { dispersion: 0, abbeNumber: 24 })
+
+  // 既有 v4 数据缺少 rimReflection / abbeNumber 时平滑补齐默认值，非法值被钳位
+  const v4Legacy = {
+    version: 4,
+    state: {
+      preset: 'clear',
+      presets: {
+        clear: {
+          dark: { bezel: 22, strength: 1.2, ior: 1.55, profile: 'c2-squircle', dispersion: 6, blur: 4, denseBlur: 6, tint: 25, denseTint: 30, saturate: 1.7 },
+          light: { bezel: 22, strength: 1.2, ior: 1.55, profile: 'squircle', dispersion: 6, rimReflection: 2.5, abbeNumber: 5, blur: 4, denseBlur: 6, tint: 50, denseTint: 50, saturate: 1.7 },
+        },
+        prism: {
+          dark: { bezel: 20, strength: 1.5, ior: 1.65, profile: 'squircle', dispersion: 0, rimReflection: -0.4, abbeNumber: 120, blur: 3, denseBlur: 12, tint: 40, denseTint: 40, saturate: 1.75 },
+          light: { bezel: 20, strength: 1.5, ior: 1.65, profile: 'squircle', dispersion: 0, abbeNumber: -10, blur: 3, denseBlur: 12, tint: 55, denseTint: 55, saturate: 2.0 },
+        },
+      },
+    },
+  }
+  const loaded = glassFixture('dark', v4Legacy).store
+  assert.equal(loaded.getState().profile, 'c2-squircle')
+  assert.equal(loaded.getState().rimReflection, 0.3)
+  assert.equal(loaded.getState().abbeNumber, 0)
+  loaded.getState().setTheme('light')
+  assert.equal(loaded.getState().rimReflection, 1)
+  assert.equal(loaded.getState().abbeNumber, module.ABBE_NUMBER_RANGE.min)
+  loaded.getState().setPreset('prism')
+  assert.equal(loaded.getState().abbeNumber, 0)
+  loaded.getState().setTheme('dark')
+  assert.equal(loaded.getState().rimReflection, 0)
+  assert.equal(loaded.getState().abbeNumber, module.ABBE_NUMBER_RANGE.max)
+
+  // 修改与持久化
+  store.getState().set({ profile: 'c2-squircle', rimReflection: 0.45, abbeNumber: 28 })
+  const persisted = JSON.parse(data.get('suwayomi-web.glass.demo'))
+  const reloaded = glassFixture('dark', persisted).store.getState()
+  assert.equal(reloaded.profile, 'c2-squircle')
+  assert.equal(reloaded.rimReflection, 0.45)
+  assert.equal(reloaded.abbeNumber, 28)
+  assert.equal(reloaded.dispersion, defaults.dispersion)
+
+  const tunerSrc = read('src/components/settings/GlassTuner.tsx')
+  assert.match(tunerSrc, /profileC2Squircle/)
+  assert.match(tunerSrc, /dispersionCauchy/)
+  for (const locale of ['zh-CN', 'en']) {
+    const misc = read(`src/i18n/${locale}/misc.ts`)
+    for (const key of ['profileC2Squircle:', 'dispersionMode:', 'dispersionLinear:', 'dispersionCauchy:', 'abbeNumber:', 'rimReflection:']) {
+      assert.ok(misc.includes(key), `${locale}/misc.ts 缺少 ${key}`)
+    }
+  }
+})
