@@ -1476,8 +1476,8 @@ test('Glass surface lifecycle & backdropMotion: avoids duplicate mount refresh, 
     size = { width: 240, height: 44 }
     resizeCb?.({ width: 240, height: 44 })
     assert.equal(renderCalls, 2, 'visible host resize with unchanged refraction options must redraw')
-    assert.deepEqual(lastRenderedFrame?.refractBounds, { x: -1, y: -1, width: 240, height: 44 })
-    assert.deepEqual(lastRenderedFrame?.field?.primitives?.[0]?.size, { width: 240, height: 44 })
+    assert.deepEqual({ ...lastRenderedFrame?.refractBounds }, { x: -1, y: -1, width: 240, height: 44 })
+    assert.deepEqual({ ...lastRenderedFrame?.field?.primitives?.[0]?.size }, { width: 240, height: 44 })
 
     // 3. Motion downgrade (dispersion 8 -> 0) should reuse cached resting material & geometry without getComputedStyle or data-sessile toggles
     csCalls = 0
