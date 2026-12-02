@@ -1,7 +1,6 @@
 import { AnimatePresence, usePresence, useReducedMotion } from 'motion/react'
 import {
   useCallback,
-  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -11,17 +10,8 @@ import {
   type RefObject,
 } from 'react'
 import { createPortal } from 'react-dom'
-import {
-  clamp,
-  interpolateCssGlassSurfaceToMaterial,
-  resolveOpticalMaterial,
-  type BackdropVeilOptics,
-  type ExtractedCssGlassSurface,
-  type IGlassOverlayRenderer,
-  type Rect,
-} from '@sessile/core'
-import { createGlassOverlayRenderer } from '@sessile/core/overlay'
-import { cancelAnimationFrameSafe, scheduleAnimationFrame, supportsSvgBackdropRefraction } from '@sessile/dom'
+import { clamp, type Rect } from '@sessile/core'
+import { cancelAnimationFrameSafe, scheduleAnimationFrame, type GlassSurfaceController } from '@sessile/dom'
 import {
   POPOVER_MORPH_DEFAULTS,
   createPopoverMorphController,
@@ -32,22 +22,21 @@ import {
   type PopoverPanelConfig,
 } from '@sessile/presets'
 import { MotionGlass } from '@/components/glass/Glass'
-import { MovingGlassBackdrop } from '@/components/glass/MovingGlassBackdrop'
-import { borderBoxSize, getGlassSurface } from '@/components/glass/surface'
+import { borderBoxSize, getRestingSurface } from '@/components/glass/surface'
 import {
-  applyMorphBackdropLayers,
   applyPanelMorphFrame,
+  bareMorphStart,
   clearPanelMorphStyles,
   computeTransitionBounds,
-  readElementGlassSurface,
-  resolveElementTheme,
+  createMorphSurface,
+  morphSurfaceFrame,
+  readSolidMorphTarget,
+  renderMorphSurface,
   resolvePointCardRect,
-  updateMorphOverlayCanvas,
   type ContextMenuPoint,
-  type ElementTintVars,
+  type MorphTarget,
 } from '@/components/glass/morph/hybridSurface'
-import { MorphRefractFilter, type MorphRefractFilterHandle } from '@/components/glass/morph/refractFilter'
-import { GLASS_REFRACT_SCALE_MULTIPLIER, resolveGlassDispersion, useGlassTuning } from '@/design/glassTuning'
+import { useGlassTuning } from '@/design/glassTuning'
 import { fade, still } from '@/design/motion'
 import { useAppearance } from '@/design/settings'
 import { cn } from '@/lib/cn'
@@ -263,11 +252,8 @@ interface MeasuredPointAnchors {
   restingCardRect: Rect
   transitionBounds: Rect
   restingRadius: number
-  startSurface: ExtractedCssGlassSurface
-  panelSurface: ExtractedCssGlassSurface
-  startVeil: BackdropVeilOptics
-  startTintVars: ElementTintVars
-  panelTintVars: ElementTintVars
+  /** 面板没有静态玻璃（纯色档）时按静息 CSS 读出的纯色落点 */
+  solidTarget: MorphTarget | null
 }
 
 /** 液态形变路径：复用 PrismUI `belowPoint` 几何与 `hasControlSource = false` 点菜单物理闭合。 */
@@ -287,18 +273,16 @@ function PointMorphMenuPanel({
   const [isPresent, safeToRemove] = usePresence()
   const glassMode = useAppearance((s) => s.glass)
   const tuning = useGlassTuning()
-  const refractSupported = supportsSvgBackdropRefraction()
   const morphFilterId = `ctxMorphRefract${useId().replace(/[:«»]/g, '')}`
 
   const panelRef = useRef<HTMLElement>(null)
   const morphBackdropRef = useRef<HTMLDivElement>(null)
   const morphGlassRef = useRef<HTMLDivElement>(null)
   const overlayCanvasRef = useRef<HTMLCanvasElement>(null)
-  const morphRefractHandleRef = useRef<MorphRefractFilterHandle>(null)
 
   const [pos, setPos] = useState<PlacedCard | null>(null)
   const motionRef = useRef<PopoverMorphController | null>(null)
-  const overlayRendererRef = useRef<IGlassOverlayRenderer | null>(null)
+  const morphLayersRef = useRef<GlassSurfaceController | null>(null)
   const radiusRef = useRef<number | null>(null)
   const anchorsRef = useRef<MeasuredPointAnchors | null>(null)
   const lastPhaseRef = useRef<PopoverMorphPhase>('closed')
@@ -311,17 +295,8 @@ function PointMorphMenuPanel({
   const atRef = useRef(at)
   atRef.current = at
 
-  const isLegible = Boolean(className?.includes('glass-legible'))
-  const latestVisualRef = useRef({
-    glassMode,
-    tuning,
-    isLegible,
-  })
-  latestVisualRef.current = {
-    glassMode,
-    tuning,
-    isLegible,
-  }
+  const latestVisualRef = useRef({ tuning })
+  latestVisualRef.current = { tuning }
 
   useContextMenuBehavior({
     panelRef,
@@ -366,26 +341,7 @@ function PointMorphMenuPanel({
     }
     const transitionBounds = computeTransitionBounds(inflatedAnchor, restingCardRect)
 
-    const { surface: panelSurface, plateVeil, tintVars: panelTintVars } = readElementGlassSurface(panelEl)
-    const startSurface: ExtractedCssGlassSurface = {
-      ...panelSurface,
-      veil: plateVeil,
-      borderRgba: [
-        panelSurface.borderRgba[0],
-        panelSurface.borderRgba[1],
-        panelSurface.borderRgba[2],
-        0,
-      ],
-      outlineAlpha: 0,
-      rimOpacity: 0,
-      shadowBlur: 0,
-      shadowOffsetY: 0,
-      shadowAlpha: 0,
-    }
-    const startTintVars: ElementTintVars = {
-      ...panelTintVars,
-      isDense: false,
-    }
+    const solidTarget = getRestingSurface(panelEl) ? null : readSolidMorphTarget(panelEl)
 
     const measured: MeasuredPointAnchors = {
       anchorRect,
@@ -393,11 +349,7 @@ function PointMorphMenuPanel({
       restingCardRect,
       transitionBounds,
       restingRadius,
-      startSurface,
-      panelSurface,
-      startVeil: plateVeil,
-      startTintVars,
-      panelTintVars,
+      solidTarget,
     }
     anchorsRef.current = measured
     return measured
@@ -405,9 +357,7 @@ function PointMorphMenuPanel({
 
   const applyFrameToDom = (mState: PopoverMotionState) => {
     const panelEl = panelRef.current
-    const morphGlassEl = morphGlassRef.current
-    const morphBackdropEl = morphBackdropRef.current
-    const overlayCanvasEl = overlayCanvasRef.current
+    const morphLayers = morphLayersRef.current
     const anchors = anchorsRef.current
     if (!panelEl || !anchors) return
 
@@ -418,12 +368,7 @@ function PointMorphMenuPanel({
     }
 
     if (mState.phase === 'open') {
-      if (morphBackdropEl) morphBackdropEl.style.visibility = 'hidden'
-      if (morphGlassEl) morphGlassEl.style.visibility = 'hidden'
-      if (overlayCanvasEl) {
-        overlayCanvasEl.style.visibility = 'hidden'
-        overlayRendererRef.current?.clear()
-      }
+      morphLayers?.clear()
       panelEl.style.transition = 'none'
       clearPanelMorphStyles(panelEl, { keepLayer: true })
       cancelAnimationFrameSafe(transitionRestoreRafRef.current)
@@ -436,18 +381,13 @@ function PointMorphMenuPanel({
     }
 
     if (mState.phase === 'closed') {
-      if (morphBackdropEl) morphBackdropEl.style.visibility = 'hidden'
-      if (morphGlassEl) morphGlassEl.style.visibility = 'hidden'
-      if (overlayCanvasEl) {
-        overlayCanvasEl.style.visibility = 'hidden'
-        overlayRendererRef.current?.clear()
-      }
+      morphLayers?.clear()
       panelEl.setAttribute('data-morphing', 'true')
       panelEl.style.opacity = '0'
       return
     }
 
-    const { glassMode: gMode, tuning: gTuning, isLegible: legible } = latestVisualRef.current
+    const { tuning: gTuning } = latestVisualRef.current
 
     const anchorConfig: PopoverAnchorConfig = {
       anchorRect: anchors.anchorRect,
@@ -469,80 +409,47 @@ function PointMorphMenuPanel({
     const motion = motionRef.current
     if (!motion) return
     const geometry = motion.evaluateGeometry(anchorConfig, panelConfig)
-    const resolvedTheme = resolveElementTheme(panelEl)
 
     applyPanelMorphFrame(panelEl, geometry, anchors.restingCardRect, mState)
 
     const bounds = anchors.transitionBounds
     const glassAlpha = mState.phase === 'closing' ? mState.contentOpacity : clamp(mState.settled / 0.2, 0, 1)
-    const refractHandle = morphRefractHandleRef.current
-    const legibility = getGlassSurface(panelEl)?.getLegibilityParams() ?? null
-
-    applyMorphBackdropLayers({
-      morphGlassEl,
-      morphBackdropEl,
-      morphFilterId,
-      refractSupported,
-      hasRefractHandle: Boolean(refractHandle),
-      glassMode: gMode,
-      tuning: gTuning,
-      dense: true,
-      isLegible: legible,
-      resolvedTheme,
-      glassAlpha,
-      bounds,
-      geometry,
-      mState,
-      bareSource: true,
-      startTintVars: anchors.startTintVars,
-      panelTintVars: anchors.panelTintVars,
-      startVeil: anchors.startVeil,
-      panelSurface: anchors.panelSurface,
-      legibility,
-      refractScaleMultiplier: GLASS_REFRACT_SCALE_MULTIPLIER,
-      onUpdateRefractFrame: (frame, legibility) => {
-        refractHandle?.updateFrame(frame)
-        refractHandle?.updateLegibility(legibility)
-      },
-    })
-
-    const material = interpolateCssGlassSurfaceToMaterial(
-      resolveOpticalMaterial(resolvedTheme, geometry.styleMix),
-      anchors.startSurface,
-      anchors.panelSurface,
-      geometry.styleMix,
-    )
-    updateMorphOverlayCanvas(
-      overlayCanvasEl,
-      overlayRendererRef.current,
-      bounds,
-      resolvedTheme,
-      geometry,
-      material,
-      glassAlpha,
-      gTuning.preset === 'prism' ? mState.blurBumpPx : 0,
-      legibility,
-    )
+    const target = getRestingSurface(panelEl) ?? anchors.solidTarget
+    if (morphLayers && target) {
+      renderMorphSurface(
+        morphLayers,
+        target.mode,
+        morphSurfaceFrame({
+          field: geometry.field,
+          bounds,
+          styleMix: geometry.styleMix,
+          target,
+          start: bareMorphStart(target.glass),
+          opacity: glassAlpha,
+          blurBumpPx: gTuning.preset === 'prism' ? mState.blurBumpPx : 0,
+        }),
+      )
+    }
   }
 
   useLayoutEffect(() => {
     const controller = createPopoverMorphController({ reducedMotion: false })
     motionRef.current = controller
 
-    // 和静态玻璃共用一个 WebGL2 上下文，反复打开也不会挤掉其他上下文
-    const renderer = createGlassOverlayRenderer({ context: 'shared' })
-    overlayRendererRef.current = renderer
-    if (overlayCanvasRef.current) {
-      renderer.mount(overlayCanvasRef.current)
-    }
+    const layers = createMorphSurface(
+      { refractBackdrop: morphBackdropRef.current, veil: morphGlassRef.current, overlayCanvas: overlayCanvasRef.current },
+      morphFilterId,
+    )
+    morphLayersRef.current = layers
 
     return () => {
       cancelAnimationFrameSafe(transitionRestoreRafRef.current)
       controller.dispose()
       if (motionRef.current === controller) motionRef.current = null
-      renderer.dispose()
-      if (overlayRendererRef.current === renderer) overlayRendererRef.current = null
+      layers.dispose()
+      if (morphLayersRef.current === layers) morphLayersRef.current = null
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // 外观设置变化时同步重新采样表面光学
@@ -626,10 +533,6 @@ function PointMorphMenuPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPresent, at.x, at.y, at.avoidRect?.x, at.avoidRect?.y, at.avoidRect?.width, at.avoidRect?.height])
 
-  const moving = useContext(MovingGlassBackdrop)
-  const canUseMorphRefract = glassMode === 'refract' && refractSupported && moving !== 'suspend'
-  const morphDispersion = resolveGlassDispersion(tuning)
-
   return (
     <>
       <div
@@ -666,20 +569,6 @@ function PointMorphMenuPanel({
         style={{ visibility: 'hidden' }}
         className="pointer-events-none fixed top-0 left-0 z-[70]"
       />
-      {canUseMorphRefract && (
-        <MorphRefractFilter
-          ref={morphRefractHandleRef}
-          id={morphFilterId}
-          bezel={tuning.bezel}
-          strength={tuning.strength}
-          dispersion={moving ? 0 : morphDispersion.dispersion}
-          abbeNumber={moving ? 0 : morphDispersion.abbeNumber}
-          rimReflection={tuning.rimReflection}
-          scaleMultiplier={GLASS_REFRACT_SCALE_MULTIPLIER}
-          profile={tuning.profile}
-          ior={tuning.ior}
-        />
-      )}
     </>
   )
 }

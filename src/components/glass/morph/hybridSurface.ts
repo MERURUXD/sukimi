@@ -1,20 +1,19 @@
-import { readRestingStyles } from '@/components/glass/surface'
-import type { GlassPreset, GlassTuning } from '@/design/glassTuning'
-import type { GlassMode } from '@/design/settings'
+import { readRestingGlass, type RestingGlass, type RestingSurface } from '@/components/glass/surface'
 import {
-  extractFieldContourPath,
+  interpolateOpticalMaterial,
   interpolateVeilOptics,
-  parseCssFilterOptics,
-  parseCssGlassSurface,
   type BackdropVeilOptics,
-  type ExtractedCssGlassSurface,
   type GlassFieldState,
-  type IGlassOverlayRenderer,
   type OpticalMaterial,
   type Rect,
 } from '@sessile/core'
-import { compensateLegibilityEdges, type LegibilityParams } from '@sessile/core/legibility'
-import { buildBackdropFilterCss, computeClampedRefractBounds, formatRgbaCss, type RefractFilterFrame } from '@sessile/dom'
+import { createGlassOverlayRenderer } from '@sessile/core/overlay'
+import {
+  GlassSurfaceController,
+  type GlassSurfaceElements,
+  type GlassSurfaceFrame,
+  type SurfaceRenderMode,
+} from '@sessile/dom'
 import {
   POPOVER_MORPH_DEFAULTS,
   computePopoverTargetRect,
@@ -59,59 +58,6 @@ export function resolvePointCardRect(
   )
 }
 
-export interface ElementTintVars {
-  tint: number | null
-  denseTint: number | null
-  tintScale: number | null
-  isDense: boolean
-}
-
-function parseCssNumberVar(cs: CSSStyleDeclaration, name: string): number | null {
-  const raw = cs.getPropertyValue(name).trim()
-  if (!raw) return null
-  const parsed = Number.parseFloat(raw)
-  return Number.isFinite(parsed) ? parsed : null
-}
-
-export function resolveElementTheme(el: HTMLElement | null): 'light' | 'dark' {
-  const scoped = el?.closest('[data-theme]')?.getAttribute('data-theme')
-  if (scoped === 'light' || scoped === 'dark') return scoped
-  if (typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light') {
-    return 'light'
-  }
-  return 'dark'
-}
-
-/** Reads live computed `.glass` backdrop optics, border, shadow, and tint vars for an element at rest. */
-export function readElementGlassSurface(el: HTMLElement): {
-  surface: ExtractedCssGlassSurface
-  plateVeil: BackdropVeilOptics
-  tintVars: ElementTintVars
-} {
-  return readRestingStyles(el, () => readRestingSurface(el))
-}
-
-function readRestingSurface(el: HTMLElement) {
-  const cs = getComputedStyle(el)
-  const bf = cs.backdropFilter || cs.getPropertyValue('-webkit-backdrop-filter') || ''
-  const surface = parseCssGlassSurface({
-    backdropFilter: bf,
-    veilFallback: cs.getPropertyValue('--g-veil'),
-    borderWidthPx: parseFloat(cs.borderTopWidth) || 0,
-    borderColor: cs.borderTopColor,
-    boxShadow: cs.boxShadow,
-  })
-  const plateVeilStr = cs.getPropertyValue('--g-veil-plate').trim()
-  const plateVeil = plateVeilStr ? parseCssFilterOptics(plateVeilStr) : surface.veil
-  const tintVars: ElementTintVars = {
-    tint: parseCssNumberVar(cs, '--refract-tint'),
-    denseTint: parseCssNumberVar(cs, '--refract-tint-dense'),
-    tintScale: parseCssNumberVar(cs, '--g-tint-scale'),
-    isDense: el.classList.contains('dense') || el.classList.contains('glass-legible'),
-  }
-  return { surface, plateVeil, tintVars }
-}
-
 /** Computes padded bounding box covering both the anchor and resting menu card. */
 export function computeTransitionBounds(anchorBox: Rect, restingCardRect: Rect): Rect {
   const dyCenters = Math.abs(
@@ -131,14 +77,6 @@ export function computeTransitionBounds(anchorBox: Rect, restingCardRect: Rect):
     y: minY,
     width: Math.max(1, maxX - minX),
     height: Math.max(1, maxY - minY),
-  }
-}
-
-/** 叠加层画布以 transitionBounds 左上角为原点，图元要平移到画布坐标里再交给渲染器。 */
-function shiftField(field: GlassFieldState, ox: number, oy: number): GlassFieldState {
-  return {
-    ...field,
-    primitives: field.primitives.map((p) => ({ ...p, center: { x: p.center.x - ox, y: p.center.y - oy } })),
   }
 }
 
@@ -184,205 +122,121 @@ export function applyPanelMorphFrame(
   panelEl.style.clipPath = `inset(${clipY.toFixed(2)}px ${clipX.toFixed(2)}px round ${clipR.toFixed(2)}px)`
 }
 
-export interface MorphBackdropStyleOptions {
-  morphGlassEl: HTMLElement | null
-  morphBackdropEl: HTMLElement | null
-  morphFilterId: string
-  refractSupported: boolean
-  hasRefractHandle: boolean
-  glassMode: GlassMode
-  tuning: GlassTuning & { preset: GlassPreset }
-  /** 静息面板的可读性响应（宿主开启自适应底色时），过渡沿用它，收尾交接不跳变 */
-  legibility: Readonly<LegibilityParams> | null
-  /** 静态玻璃的折射倍率；可读性响应再乘上 refractionScale，和静态宿主一致 */
-  refractScaleMultiplier: number
-  dense: boolean
-  isLegible: boolean
-  resolvedTheme: 'light' | 'dark'
-  glassAlpha: number
-  bounds: Rect
-  geometry: PopoverFrameGeometry
-  mState: PopoverMotionState
-  bareSource: boolean
-  startTintVars: ElementTintVars
-  panelTintVars: ElementTintVars
-  startVeil: BackdropVeilOptics
-  panelSurface: ExtractedCssGlassSurface
-  onUpdateRefractFrame?: (frame: RefractFilterFrame, legibility: Readonly<LegibilityParams> | null) => void
+
+/*
+ * 形变玻璃交给 @sessile/dom 的 layers 模式 GlassSurfaceController，和静态玻璃同一条管线：
+ * 宿主提供三层（不裁切的 Route B3 折射层、按轮廓裁切的底色层、边缘叠加层），控制器每帧写它们的
+ * 位置、滤镜和底色。形变专有的输入只有场几何和起止材质插值；落点的材质、折射配置和模式取自面板
+ * 静态玻璃最近一次绘制的输入（getRestingSurface），折射采样盒由 Sessile 按场算：收拢成单个圆角
+ * 矩形时就是它不取整的边框盒，和静息玻璃采样同一块背景，落定交接不跳。
+ */
+
+/** 形变落点：面板静态玻璃绘制所用的材质、折射配置和模式 */
+export type MorphTarget = Pick<RestingSurface, 'glass' | 'refraction' | 'mode'>
+
+/** 形变起点：插值到落点材质 */
+export interface MorphStart {
+  material: OpticalMaterial
+  veilOptics?: BackdropVeilOptics
 }
 
-/** Updates clipped glass veil and Route B3 unclipped refraction backdrop siblings during morphing. */
-export function applyMorphBackdropLayers({
-  morphGlassEl,
-  morphBackdropEl,
-  morphFilterId,
-  refractSupported,
-  hasRefractHandle,
-  glassMode,
-  tuning,
-  legibility,
-  refractScaleMultiplier,
-  dense,
-  isLegible,
-  resolvedTheme,
-  glassAlpha,
+const NEUTRAL_VEIL: BackdropVeilOptics = { brightness: 1, contrast: 1, contrastFirst: false }
+
+/**
+ * 面板没有静态玻璃（纯色档、flat）时宿主是纯 CSS 的不透明表面：直接读它静息时的 CSS，
+ * 形变按纯色画，落定时颜色、描边和投影与 CSS 一致。
+ */
+export function readSolidMorphTarget(panelEl: HTMLElement): MorphTarget {
+  return { glass: readRestingGlass(panelEl, { blur: null, saturate: null, tone: false }), refraction: {}, mode: 'solid' }
+}
+
+const landingMaterials = new WeakMap<RestingGlass, OpticalMaterial>()
+
+/**
+ * 形变叠加层要画的静息材质。静息时外投影由 CSS 画在宿主上，形变期间宿主的 box-shadow 被关掉、
+ * 还被 clip-path 裁着，只能由叠加层按同一次读取得到的 CSS 投影来画。
+ */
+export function morphLandingMaterial(glass: RestingGlass): OpticalMaterial {
+  let material = landingMaterials.get(glass)
+  if (!material) {
+    material = { ...glass.material, ...glass.shadow }
+    landingMaterials.set(glass, material)
+  }
+  return material
+}
+
+/** 玻璃触发器：从它静息时的样子长出来 */
+export function glassMorphStart(trigger: RestingGlass): MorphStart {
+  return { material: morphLandingMaterial(trigger), veilOptics: trigger.veilOptics }
+}
+
+/** 裸图标触发器：从去掉描边、内发光与外投影的面板材质长出来 */
+export function bareMorphStart(panel: RestingGlass): MorphStart {
+  const m = panel.material
+  return {
+    material: {
+      ...m,
+      borderRgba: m.borderRgba ? [m.borderRgba[0], m.borderRgba[1], m.borderRgba[2], 0] : undefined,
+      hairlineSideAlpha: 0,
+      hairlineCornerAlpha: 0,
+      hairlineFlatAlpha: 0,
+      rimOpacity: 0,
+      shadowBlur: 0,
+      shadowOffsetY: 0,
+      shadowAlpha: 0,
+    },
+    veilOptics: panel.veilOptics,
+  }
+}
+
+/** 形变一帧。styleMix 到 1 时材质、遮罩和折射配置就是静态玻璃那一份，不经插值 */
+export function morphSurfaceFrame({
+  field,
   bounds,
-  geometry,
-  mState,
-  bareSource,
-  startTintVars,
-  panelTintVars,
-  startVeil,
-  panelSurface,
-  onUpdateRefractFrame,
-}: MorphBackdropStyleOptions): void {
-  if (!morphGlassEl) return
-
-  if (glassAlpha <= 0.005) {
-    if (morphBackdropEl) morphBackdropEl.style.visibility = 'hidden'
-    morphGlassEl.style.visibility = 'hidden'
-    return
-  }
-
-  const contourPath = extractFieldContourPath(geometry.field, { x: bounds.x, y: bounds.y })
-  morphGlassEl.style.visibility = 'visible'
-  morphGlassEl.style.transform = `translate3d(${bounds.x}px, ${bounds.y}px, 0)`
-  morphGlassEl.style.width = `${bounds.width}px`
-  morphGlassEl.style.height = `${bounds.height}px`
-  morphGlassEl.style.clipPath = contourPath ? `path("${contourPath}")` : 'none'
-  morphGlassEl.style.opacity = `${glassAlpha}`
-
-  const effectiveMode = glassMode === 'refract' && !refractSupported ? 'frosted' : glassMode
-  if (effectiveMode === 'solid') {
-    if (morphBackdropEl) morphBackdropEl.style.visibility = 'hidden'
-    morphGlassEl.style.removeProperty('--g-tint-scale')
-    morphGlassEl.style.backdropFilter = 'none'
-    morphGlassEl.style.setProperty('-webkit-backdrop-filter', 'none')
-    morphGlassEl.style.background = 'var(--surface)'
-    return
-  }
-
-  if (effectiveMode === 'frosted') {
-    if (morphBackdropEl) morphBackdropEl.style.visibility = 'hidden'
-    morphGlassEl.style.removeProperty('--g-tint-scale')
-    const bf = buildBackdropFilterCss({
-      blurPx: 22 + mState.blurBumpPx + (legibility?.blurBoostPx ?? 0),
-      saturation: 1.7 * (legibility?.saturationScale ?? 1),
-      correction: legibility?.fallbackVeil,
-    })
-    morphGlassEl.style.backdropFilter = bf
-    morphGlassEl.style.setProperty('-webkit-backdrop-filter', bf)
-    if (legibility) {
-      morphGlassEl.style.background = formatRgbaCss(legibility.veilRgba)
-    } else if (resolvedTheme === 'dark' && isLegible) {
-      morphGlassEl.style.background = 'color-mix(in srgb, var(--bg) 78%, transparent)'
-    } else if (dense) {
-      morphGlassEl.style.background = 'color-mix(in srgb, var(--bg) 55%, transparent)'
-    } else {
-      morphGlassEl.style.background = 'var(--g-bg)'
-    }
-    return
-  }
-
-  // 'refract' mode (refractSupported === true): match resting Glass.tsx blur, saturate, veil, adaptive tint, and --g-tint-scale
-  const startBlur = !bareSource && startTintVars.isDense ? tuning.denseBlur : tuning.blur
-  const targetBlur = dense ? tuning.denseBlur : tuning.blur
-  const baseBlur = startBlur + (targetBlur - startBlur) * geometry.styleMix
-  const activeBlur =
-    baseBlur + (tuning.preset === 'prism' ? mState.blurBumpPx : 0) + (legibility?.blurBoostPx ?? 0)
-
-  const fallbackStartTint = startTintVars.isDense ? tuning.denseTint : tuning.tint
-  const fallbackTargetTint = dense || isLegible ? tuning.denseTint : tuning.tint
-  const startCssTint = startTintVars.isDense
-    ? (startTintVars.denseTint ?? startTintVars.tint)
-    : startTintVars.tint
-  const panelCssTint = dense || isLegible
-    ? (panelTintVars.denseTint ?? panelTintVars.tint)
-    : panelTintVars.tint
-
-  const startTint = !bareSource ? (startCssTint ?? fallbackStartTint) : (panelTintVars.tint ?? tuning.tint)
-  const targetTint = panelCssTint ?? fallbackTargetTint
-  const activeTint = startTint + (targetTint - startTint) * geometry.styleMix
-
-  const themeDefaultScale = resolvedTheme === 'dark' ? (tuning.preset === 'prism' ? 1.55 : 1.6) : 1
-  const startScale = startTintVars.tintScale ?? panelTintVars.tintScale ?? themeDefaultScale
-  const targetScale = panelTintVars.tintScale ?? themeDefaultScale
-  const activeTintScale = startScale + (targetScale - startScale) * geometry.styleMix
-
-  morphGlassEl.style.setProperty('--g-tint-scale', `${activeTintScale.toFixed(4)}`)
-  morphGlassEl.style.background = legibility
-    ? formatRgbaCss(legibility.veilRgba)
-    : `color-mix(in srgb, var(--g-neutral) min(100%, calc(${activeTint.toFixed(2)}% * var(--g-tint-scale, ${activeTintScale.toFixed(4)}))), transparent)`
-
-  if (contourPath && morphBackdropEl && hasRefractHandle && onUpdateRefractFrame) {
-    // Route B3: place backdrop-filter: url(#svg) on an unclipped sibling while SVG self-masks to shapeAlpha,
-    // preventing Chromium's clip-path rectangular bounding-box leak.
-    const backdropBounds = computeClampedRefractBounds(geometry.field, bounds)
-    const veilOptics = interpolateVeilOptics(startVeil, panelSurface.veil, geometry.styleMix)
-    onUpdateRefractFrame({
-      bounds: backdropBounds,
-      field: geometry.field,
-      blurSigma: activeBlur,
-      saturate: tuning.saturate * (legibility?.saturationScale ?? 1),
-      scaleMultiplier: refractScaleMultiplier * (legibility?.refractionScale ?? 1),
-      brightness: veilOptics.brightness,
-      contrast: veilOptics.contrast,
-      contrastFirst: veilOptics.contrastFirst,
-    }, legibility)
-    morphBackdropEl.style.visibility = 'visible'
-    morphBackdropEl.style.transform = `translate3d(${backdropBounds.x}px, ${backdropBounds.y}px, 0)`
-    morphBackdropEl.style.width = `${backdropBounds.width}px`
-    morphBackdropEl.style.height = `${backdropBounds.height}px`
-    morphBackdropEl.style.opacity = `${glassAlpha}`
-    const refractBf = `url(#${morphFilterId})`
-    morphBackdropEl.style.backdropFilter = refractBf
-    morphBackdropEl.style.setProperty('-webkit-backdrop-filter', refractBf)
-    morphGlassEl.style.backdropFilter = 'none'
-    morphGlassEl.style.setProperty('-webkit-backdrop-filter', 'none')
-  } else {
-    if (morphBackdropEl) morphBackdropEl.style.visibility = 'hidden'
-    const veilVar = dense ? '--g-veil-float' : '--g-veil-plate'
-    const correction = legibility ? ` ${buildBackdropFilterCss({ blurPx: 0, correction: legibility.fallbackVeil }).replace('none', '')}` : ''
-    const bf = `blur(${activeBlur.toFixed(2)}px) saturate(${tuning.saturate * (legibility?.saturationScale ?? 1)}) var(${veilVar})${correction}`
-    morphGlassEl.style.backdropFilter = bf
-    morphGlassEl.style.setProperty('-webkit-backdrop-filter', bf)
+  styleMix,
+  target,
+  start,
+  opacity,
+  blurBumpPx,
+}: {
+  field: GlassFieldState
+  /** 叠加层与底色层的固定画布（transitionBounds），整段过渡不改尺寸 */
+  bounds: Rect
+  styleMix: number
+  target: MorphTarget
+  start: MorphStart
+  opacity: number
+  blurBumpPx: number
+}): GlassSurfaceFrame {
+  const landing = morphLandingMaterial(target.glass)
+  const landed = styleMix >= 1
+  return {
+    field,
+    bounds,
+    material: landed ? landing : interpolateOpticalMaterial(start.material, landing, styleMix),
+    veilOptics: landed
+      ? target.glass.veilOptics
+      : interpolateVeilOptics(start.veilOptics ?? NEUTRAL_VEIL, target.glass.veilOptics ?? NEUTRAL_VEIL, styleMix),
+    theme: target.glass.theme,
+    refraction: target.refraction,
+    opacity,
+    blurBumpPx,
   }
 }
 
-const edgeMaterial = {} as OpticalMaterial
-
-/** Updates WebGL2/2D perimeter specular highlight and shadow overlay canvas for the current morph frame. */
-export function updateMorphOverlayCanvas(
-  overlayCanvasEl: HTMLCanvasElement | null,
-  renderer: IGlassOverlayRenderer | null,
-  bounds: Rect,
-  resolvedTheme: 'light' | 'dark',
-  geometry: PopoverFrameGeometry,
-  material: OpticalMaterial,
-  glassAlpha: number,
-  blurBumpPx: number,
-  legibility: Readonly<LegibilityParams> | null,
-): void {
-  if (!overlayCanvasEl) return
-  if (glassAlpha <= 0.005) {
-    overlayCanvasEl.style.visibility = 'hidden'
-    renderer?.clear()
-    return
-  }
-
-  overlayCanvasEl.style.visibility = 'visible'
-  overlayCanvasEl.style.transform = `translate3d(${bounds.x}px, ${bounds.y}px, 0)`
-  overlayCanvasEl.style.width = `${bounds.width}px`
-  overlayCanvasEl.style.height = `${bounds.height}px`
-
-  renderer?.render({
-    viewport: { width: bounds.width, height: bounds.height },
-    dpr: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
-    theme: resolvedTheme,
-    field: shiftField(geometry.field, bounds.x, bounds.y),
-    // 静态宿主的控制器对边缘做同样的补偿，交接时细线与高光不跳
-    material: legibility ? compensateLegibilityEdges(material, legibility, edgeMaterial) : material,
-    opacity: glassAlpha,
-    blurBumpPx,
+/** 宿主提供的三层交给控制器；叠加层与静态玻璃共用页面级 WebGL2 上下文 */
+export function createMorphSurface(elements: Required<GlassSurfaceElements>, filterId: string): GlassSurfaceController {
+  return new GlassSurfaceController({
+    elements,
+    filterId,
+    overlayRenderer: createGlassOverlayRenderer({ context: 'shared' }),
+    // 每帧由 frame.theme 指定，这里只免去构造时按元素推断
+    theme: 'dark',
   })
+}
+
+/** 模式跟着落点的静态玻璃走（透镜关掉、动态背景暂停折射时随之退回毛玻璃） */
+export function renderMorphSurface(surface: GlassSurfaceController, mode: SurfaceRenderMode, frame: GlassSurfaceFrame): void {
+  if (surface.getMode() !== mode) surface.setMode(mode)
+  surface.render(frame)
 }
