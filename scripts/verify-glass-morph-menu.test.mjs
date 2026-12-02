@@ -1489,6 +1489,24 @@ test('Glass surface lifecycle & backdropMotion: avoids duplicate mount refresh, 
     assert.equal(csCalls, 0, 'refraction-only update should reuse cached geometry without getComputedStyle')
     assert.equal(sessileAttrWrites, 0, 'refraction-only update should not toggle data-sessile')
 
+    // 3.5 Hidden host that changes legibility while hidden must sync setLegibility and new geometry on reappear
+    size = { width: 0, height: 0 }
+    resizeCb?.({ width: 0, height: 0 })
+    const legibilityBeforeHide = legibilitySets
+    await act(async () => {
+      root.render(createElement(Harness, { opts: { ...baseOpts, legibility: { tier: 'regular', probe: undefined } } }))
+    })
+    assert.equal(legibilitySets, legibilityBeforeHide, 'legibility update while hidden is deferred')
+    size = { width: 180, height: 44 }
+    resizeCb?.({ width: 180, height: 44 })
+    assert.equal(legibilitySets, legibilityBeforeHide + 1, 'deferred legibility update must sync when host reappears')
+    assert.deepEqual({ ...lastRenderedFrame?.refractBounds }, { x: -1, y: -1, width: 180, height: 44 })
+    // Restore clean state before test 4
+    size = { width: 240, height: 44 }
+    await act(async () => {
+      root.render(createElement(Harness, { opts: { ...baseOpts, refraction: { ...baseOpts.refraction, dispersion: 0 } } }))
+    })
+
     // 4. Hidden host (0x0) skips readRestingGlass and render until shown
     await act(async () => { root.unmount() })
     const root2 = createRoot(rootEl)

@@ -213,6 +213,13 @@ interface PooledFlowGl {
   uPtr: WebGLUniformLocation | null
   uDrag: WebGLUniformLocation | null
   ctx: CanvasRenderingContext2D | null
+  tainted: boolean
+}
+
+function createSampleContext(): CanvasRenderingContext2D | null {
+  const sample = document.createElement('canvas')
+  sample.width = sample.height = SAMPLE
+  return sample.getContext('2d', { willReadFrequently: true })
 }
 
 // 进出详情页与首页频繁挂载 / 卸载 CoverFlow，每次新建 WebGL 上下文并编译着色器会阻塞主线程百余毫秒；
@@ -223,7 +230,13 @@ const glPool: PooledFlowGl[] = []
 function acquireFlowGl(): PooledFlowGl | null {
   while (glPool.length > 0) {
     const entry = glPool.pop()!
-    if (!entry.gl.isContextLost()) return entry
+    if (!entry.gl.isContextLost()) {
+      if (entry.tainted) {
+        entry.ctx = createSampleContext()
+        entry.tainted = false
+      }
+      return entry
+    }
   }
   const canvas = document.createElement('canvas')
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block'
@@ -246,9 +259,6 @@ function acquireFlowGl(): PooledFlowGl | null {
   gl.enableVertexAttribArray(0)
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
   const u = (n: string) => gl.getUniformLocation(prog, n)
-  const sample = document.createElement('canvas')
-  sample.width = sample.height = SAMPLE
-  const ctx = sample.getContext('2d', { willReadFrequently: true })
   return {
     canvas,
     gl,
@@ -258,7 +268,8 @@ function acquireFlowGl(): PooledFlowGl | null {
     uRes: u('uRes'),
     uPtr: u('uPtr'),
     uDrag: u('uDrag'),
-    ctx,
+    ctx: createSampleContext(),
+    tainted: false,
   }
 }
 
@@ -269,7 +280,8 @@ function createFlow(
 ): Flow | null {
   const pooled = acquireFlowGl()
   if (!pooled) return null
-  const { canvas, gl, uC, uK, uTime, uRes, uPtr, uDrag, ctx } = pooled
+  const { canvas, gl, uC, uK, uTime, uRes, uPtr, uDrag } = pooled
+  let ctx = pooled.ctx
   let contextLost = false
 
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -394,6 +406,10 @@ function createFlow(
 
   return {
     show(img) {
+      if (pooled.tainted) {
+        ctx = pooled.ctx = createSampleContext()
+        pooled.tainted = false
+      }
       if (!ctx) return false
       let swatches: Swatch[]
       try {
@@ -401,6 +417,8 @@ function createFlow(
         ctx.drawImage(img, 0, 0, SAMPLE, SAMPLE)
         swatches = extractPalette(ctx.getImageData(0, 0, SAMPLE, SAMPLE).data, N)
       } catch {
+        // 跨域封面会污染 2D 采样画布，回池或下次取色前必须丢弃并重建
+        pooled.tainted = true
         return false
       }
       try {
@@ -444,6 +462,10 @@ function createFlow(
       document.documentElement.removeEventListener('pointerleave', onLeave)
       canvas.remove()
       if (!contextLost && !gl.isContextLost() && glPool.length < MAX_GL_POOL) {
+        if (pooled.tainted) {
+          pooled.ctx = createSampleContext()
+          pooled.tainted = false
+        }
         glPool.push(pooled)
       } else {
         gl.getExtension('WEBGL_lose_context')?.loseContext()

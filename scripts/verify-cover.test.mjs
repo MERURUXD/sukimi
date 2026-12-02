@@ -413,3 +413,170 @@ test('CoverImg 挂载后很快载入的封面（磁盘缓存）直接显示，�
     else globalThis.IS_REACT_ACT_ENVIRONMENT = saved.actEnv
   }
 })
+
+test('CoverFlow WebGL 池在跨域污染采样画布后回池会重置画布，不连带污染后续同源封面', async () => {
+  const { JSDOM } = await import('jsdom')
+  const { createRoot } = await import('react-dom/client')
+  const { act } = await import('react')
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://localhost/' })
+  const saved = {
+    window: globalThis.window,
+    document: globalThis.document,
+    Image: globalThis.Image,
+    ResizeObserver: globalThis.ResizeObserver,
+    IntersectionObserver: globalThis.IntersectionObserver,
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+    cancelAnimationFrame: globalThis.cancelAnimationFrame,
+    actEnv: globalThis.IS_REACT_ACT_ENVIRONMENT,
+  }
+
+  let webglCreates = 0
+  const taintedCanvases = new WeakSet()
+  const mockGl = {
+    VERTEX_SHADER: 1,
+    FRAGMENT_SHADER: 2,
+    LINK_STATUS: 3,
+    ARRAY_BUFFER: 4,
+    STATIC_DRAW: 5,
+    FLOAT: 6,
+    TRIANGLES: 7,
+    createProgram: () => ({}),
+    createShader: () => ({}),
+    shaderSource() {},
+    compileShader() {},
+    attachShader() {},
+    bindAttribLocation() {},
+    linkProgram() {},
+    getProgramParameter: () => true,
+    useProgram() {},
+    createBuffer: () => ({}),
+    bindBuffer() {},
+    bufferData() {},
+    enableVertexAttribArray() {},
+    vertexAttribPointer() {},
+    getUniformLocation: () => ({}),
+    uniform3fv() {},
+    uniform4fv() {},
+    uniform1f() {},
+    uniform2f() {},
+    uniform4f() {},
+    drawArrays() {},
+    viewport() {},
+    isContextLost: () => false,
+    getExtension: () => null,
+  }
+
+  const origCreateElement = dom.window.document.createElement.bind(dom.window.document)
+  dom.window.document.createElement = (tag, ...rest) => {
+    const el = origCreateElement(tag, ...rest)
+    if (String(tag).toLowerCase() === 'canvas') {
+      el.getContext = (kind) => {
+        if (kind === 'webgl') {
+          webglCreates++
+          return mockGl
+        }
+        return {
+          clearRect() {},
+          drawImage(img) {
+            if (String(img?.src ?? '').includes('cross-origin')) taintedCanvases.add(el)
+          },
+          getImageData() {
+            if (taintedCanvases.has(el)) throw new Error('SecurityError: tainted canvas')
+            return { data: new Uint8ClampedArray(32 * 32 * 4) }
+          },
+        }
+      }
+    }
+    return el
+  }
+
+  globalThis.window = dom.window
+  globalThis.document = dom.window.document
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} }
+  globalThis.IntersectionObserver = class { observe() {} disconnect() {} }
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+  dom.window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} })
+  globalThis.Image = class {
+    set src(v) {
+      this._src = v
+      queueMicrotask(() => this.onload?.())
+    }
+    get src() { return this._src }
+    decode() { return Promise.resolve() }
+  }
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+
+  const flowSource = readFileSync(new URL('../src/components/manga/CoverFlow.tsx', import.meta.url), 'utf8')
+  const flowCode = ts.transpileModule(flowSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2023 },
+  }).outputText
+  const flowExports = {}
+  let paletteHits = 0
+  runInNewContext(flowCode, {
+    exports: flowExports,
+    document: dom.window.document,
+    window: dom.window,
+    Image: globalThis.Image,
+    ResizeObserver: globalThis.ResizeObserver,
+    IntersectionObserver: globalThis.IntersectionObserver,
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+    cancelAnimationFrame: globalThis.cancelAnimationFrame,
+    performance,
+    require: name => {
+      if (name === '@/api/auth') return { useAuthChecking: () => false }
+      if (name === '@/lib/cn') return { cn: (...xs) => xs.filter(Boolean).join(' ') }
+      if (name === '@/components/glass/backdrop') return { registerBackdrop: () => () => {}, swatchTelemetry: () => null }
+      if (name === '@/lib/palette') return { extractPalette: () => { paletteHits++; return [{ rgb: [0.4, 0.5, 0.6], weight: 1 }] } }
+      if (name === '@/lib/canvasSnapshot') return { registerRedraw: () => () => {} }
+      return require(name)
+    },
+  })
+
+  const rootEl = dom.window.document.getElementById('root')
+  const root = createRoot(rootEl)
+  try {
+    // 1. 跨域封面污染采样画布 -> 触发 fallback，随后卸载回池
+    await act(async () => {
+      root.render(createElement(flowExports.CoverFlow, {
+        src: 'https://cross-origin.example/cover.jpg',
+        fallback: createElement('span', { 'data-fallback': true }),
+      }))
+    })
+    await act(async () => { await new Promise(r => setTimeout(r, 15)) })
+    assert.ok(rootEl.querySelector('[data-fallback]'), '跨域污染应回退到 fallback')
+    assert.equal(webglCreates, 1)
+    await act(async () => { root.render(null) })
+
+    // 2. 再次挂载复用池化 WebGL 上下文，此时应已换新采样画布，同源封面可以正常取色
+    await act(async () => {
+      root.render(createElement(flowExports.CoverFlow, {
+        src: '/same-origin-cover.jpg',
+        fallback: createElement('span', { 'data-fallback': true }),
+      }))
+    })
+    await act(async () => { await new Promise(r => setTimeout(r, 15)) })
+    assert.equal(webglCreates, 1, '应复用池中的 WebGL 上下文')
+    assert.equal(paletteHits, 1, '回池重置采样画布后，后续同源封面应成功提取色板')
+    assert.equal(rootEl.querySelector('[data-fallback]'), null)
+  } finally {
+    await act(async () => { root.unmount() })
+    dom.window.close()
+    if (saved.window === undefined) delete globalThis.window
+    else globalThis.window = saved.window
+    if (saved.document === undefined) delete globalThis.document
+    else globalThis.document = saved.document
+    if (saved.Image === undefined) delete globalThis.Image
+    else globalThis.Image = saved.Image
+    if (saved.ResizeObserver === undefined) delete globalThis.ResizeObserver
+    else globalThis.ResizeObserver = saved.ResizeObserver
+    if (saved.IntersectionObserver === undefined) delete globalThis.IntersectionObserver
+    else globalThis.IntersectionObserver = saved.IntersectionObserver
+    if (saved.requestAnimationFrame === undefined) delete globalThis.requestAnimationFrame
+    else globalThis.requestAnimationFrame = saved.requestAnimationFrame
+    if (saved.cancelAnimationFrame === undefined) delete globalThis.cancelAnimationFrame
+    else globalThis.cancelAnimationFrame = saved.cancelAnimationFrame
+    if (saved.actEnv === undefined) delete globalThis.IS_REACT_ACT_ENVIRONMENT
+    else globalThis.IS_REACT_ACT_ENVIRONMENT = saved.actEnv
+  }
+})

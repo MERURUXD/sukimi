@@ -238,12 +238,8 @@ export function useGlassSurface(host: RefObject<HTMLElement | null>, o: GlassSur
           }
           return
         }
-        // 首次从隐藏变为可见时才补读静息材质与可读性配置
-        if (!resting || appliedRestingKey !== currentRestingKey()) {
-          sync(false)
-        } else {
-          draw(false, true)
-        }
+        // 从隐藏变为可见或选项在隐藏期间变化时一并同步，同时测量最新几何尺寸
+        sync(false, true)
       },
     })
     const initialSize = controller.getContainerSize()
@@ -307,7 +303,7 @@ export function useGlassSurface(host: RefObject<HTMLElement | null>, o: GlassSur
       })
     }
 
-    const sync = (isInitial: boolean) => {
+    const sync = (isInitial: boolean, measure = false) => {
       const opts = optionsRef.current
       const nextRestingKey = currentRestingKey()
       const nextLegibilityKey = legibilityKeyOf(opts.legibility)
@@ -348,6 +344,7 @@ export function useGlassSurface(host: RefObject<HTMLElement | null>, o: GlassSur
           : nextLegibilityKey !== appliedLegibilityKey || nextProbe !== appliedLegibilityProbe || (Boolean(opts.legibility) && nextFg !== appliedForeground)
 
       if (!restingChanged && !refractChanged && !refractionChanged && !legibilityChanged && hasDrawn) {
+        if (measure) draw(false, true)
         return
       }
 
@@ -379,9 +376,11 @@ export function useGlassSurface(host: RefObject<HTMLElement | null>, o: GlassSur
         appliedForeground = nextFg
       }
 
-      // 若已有绘制帧且仅有 mode/legibility 变化（resting 与 refraction 未变），setter 已触发一次 render，无需重复绘制
+      // 若已有绘制帧且仅有 mode/legibility 变化（resting 与 refraction 未变），setter 已触发一次 render，无需重复绘制；若同时伴随尺寸变化则再按需校验几何
       if (!hasDrawn || restingChanged || refractionChanged || !renderedBySetter) {
-        draw(restingChanged || refractionChanged || !hasDrawn, !hasDrawn || restingChanged)
+        draw(restingChanged || refractionChanged || !hasDrawn, measure || !hasDrawn || restingChanged)
+      } else if (measure) {
+        draw(false, true)
       }
     }
 
