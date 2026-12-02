@@ -70,7 +70,7 @@ export function Glass<T extends Tag = 'div'>({
     strength: lens?.strength ?? t.strength,
     dispersion: lens?.dispersion ?? (moving || lens?.abbeNumber ? 0 : tuningDispersion.dispersion),
     abbeNumber: lens?.abbeNumber ?? (moving || lens?.dispersion !== undefined ? 0 : tuningDispersion.abbeNumber),
-    rimReflection: lens?.rimReflection ?? (moving ? 0 : t.rimReflection),
+    rimReflection: lens?.rimReflection ?? (moving === 'suspend' ? 0 : t.rimReflection),
     scaleMultiplier: lens?.scaleMultiplier ?? GLASS_REFRACT_SCALE_MULTIPLIER,
     profile: lens?.profile ?? t.profile,
     ior: lens?.ior ?? t.ior,
