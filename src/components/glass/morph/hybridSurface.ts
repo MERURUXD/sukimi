@@ -126,13 +126,13 @@ export function applyPanelMorphFrame(
 /*
  * 形变玻璃交给 @sessile/dom 的 layers 模式 GlassSurfaceController，和静态玻璃同一条管线：
  * 宿主提供三层（不裁切的 Route B3 折射层、按轮廓裁切的底色层、边缘叠加层），控制器每帧写它们的
- * 位置、滤镜和底色。形变专有的输入只有场几何和起止材质插值；落点的材质、折射配置和模式取自面板
+ * 位置、滤镜和底色。形变专有的输入只有场几何和起止材质插值；落点的材质、折射配置、模式和可读性取自面板
  * 静态玻璃最近一次绘制的输入（getRestingSurface），折射采样盒由 Sessile 按场算：收拢成单个圆角
  * 矩形时就是它不取整的边框盒，和静息玻璃采样同一块背景，落定交接不跳。
  */
 
-/** 形变落点：面板静态玻璃绘制所用的材质、折射配置和模式 */
-export type MorphTarget = Pick<RestingSurface, 'glass' | 'refraction' | 'mode'>
+/** 形变落点：面板静态玻璃绘制所用的材质、折射配置、模式和可读性响应 */
+export type MorphTarget = RestingSurface
 
 /** 形变起点：插值到落点材质 */
 export interface MorphStart {
@@ -147,7 +147,12 @@ const NEUTRAL_VEIL: BackdropVeilOptics = { brightness: 1, contrast: 1, contrastF
  * 形变按纯色画，落定时颜色、描边和投影与 CSS 一致。
  */
 export function readSolidMorphTarget(panelEl: HTMLElement): MorphTarget {
-  return { glass: readRestingGlass(panelEl, { blur: null, saturate: null, tone: false }), refraction: {}, mode: 'solid' }
+  return {
+    glass: readRestingGlass(panelEl, { blur: null, saturate: null, tone: false }),
+    refraction: {},
+    mode: 'solid',
+    legibility: null,
+  }
 }
 
 const landingMaterials = new WeakMap<RestingGlass, OpticalMaterial>()
@@ -219,6 +224,8 @@ export function morphSurfaceFrame({
       : interpolateVeilOptics(start.veilOptics ?? NEUTRAL_VEIL, target.glass.veilOptics ?? NEUTRAL_VEIL, styleMix),
     theme: target.glass.theme,
     refraction: target.refraction,
+    // 沿用静态玻璃已解析的可读性响应：同一层膜、同一张滤镜表和边缘补偿，不另起一套平滑
+    legibility: target.legibility,
     opacity,
     blurBumpPx,
   }

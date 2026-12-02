@@ -21,6 +21,7 @@ import {
   type OpticalMaterial,
   type ThemeMode,
 } from '@sessile/core'
+import type { LegibilityParams } from '@sessile/core/legibility'
 import { createGlassOverlayRenderer } from '@sessile/core/overlay'
 import {
   GlassSurfaceController,
@@ -168,7 +169,8 @@ export interface RestingSurface {
   glass: RestingGlass
   refraction: Partial<RefractFilterConfig>
   mode: SurfaceRenderMode
-  controller: GlassSurfaceController
+  /** 控制器当前解析出的可读性响应（活对象，随它提交更新）；未开启自适应底色时为 null */
+  legibility: Readonly<LegibilityParams> | null
 }
 
 interface SurfaceRecord {
@@ -183,7 +185,12 @@ const surfaces = new WeakMap<Element, SurfaceRecord>()
 export function getRestingSurface(el: Element | null | undefined): RestingSurface | null {
   const record = el ? surfaces.get(el) : undefined
   if (!record?.glass) return null
-  return { glass: record.glass, refraction: record.refraction, mode: record.controller.getMode(), controller: record.controller }
+  return {
+    glass: record.glass,
+    refraction: record.refraction,
+    mode: record.controller.getMode(),
+    legibility: record.controller.getLegibilityParams(),
+  }
 }
 
 /** 静态玻璃的一帧：单个圆角矩形，styleMix 1（毛玻璃档的柔和内发光），采样盒就是宿主边框盒 */

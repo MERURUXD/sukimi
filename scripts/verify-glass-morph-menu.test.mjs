@@ -1551,7 +1551,7 @@ test('Glass surface lifecycle & backdropMotion: avoids duplicate mount refresh, 
   }
 })
 
-test('Morph hand-off: the last morph frame lands on the resting glass material, refraction config and sample box', async () => {
+test('Morph hand-off: the last morph frame lands on the resting glass material, refraction config, legibility and sample box', async () => {
   const jsdom = new JSDOM('<!doctype html><html><body data-theme="dark"><div id="root"></div></body></html>')
   const win = jsdom.window
   // JSDOM 没有画布上下文；叠加层退回空操作，这里只比较交给它的材质
@@ -1573,6 +1573,7 @@ test('Morph hand-off: the last morph frame lands on the resting glass material, 
   const disposers = []
   try {
     const surface = await vite.ssrLoadModule('/src/components/glass/surface.ts')
+    const { createGlassLegibility } = await vite.ssrLoadModule('@sessile/dom/legibility')
     const morph = await vite.ssrLoadModule('/src/components/glass/morph/hybridSurface.ts')
     const doc = win.document
     const root = doc.getElementById('root')
@@ -1620,7 +1621,8 @@ test('Morph hand-off: the last morph frame lands on the resting glass material, 
       card,
     )
 
-    for (const mode of ['refract', 'frosted']) {
+    for (const { mode, legible } of [{ mode: 'refract' }, { mode: 'frosted' }, { mode: 'refract', legible: true }]) {
+      const id = `${mode}${legible ? '-legible' : ''}`
       // 静态玻璃：宿主自己采样（backdropTarget: 'container'），帧由 surface.ts 的同一个函数生成
       const host = doc.createElement('div')
       root.appendChild(host)
@@ -1628,23 +1630,32 @@ test('Morph hand-off: the last morph frame lands on the resting glass material, 
         container: host,
         backdropTarget: 'container',
         observeResize: false,
-        filterId: `rest-${mode}`,
+        filterId: `rest-${id}`,
         mode,
         theme: 'dark',
         overlayRenderer: { mount: () => ({ webgl2: false, floatFbo: false, maxTextureSize: 0 }), render() {}, clear() {}, dispose() {} },
       })
       disposers.push(() => rest.dispose())
+      if (legible) {
+        // 白字压在亮背景上：自适应底色要加膜、加模糊、压折射
+        rest.setLegibility(createGlassLegibility({ foreground: [1, 1, 1], tier: 'legible' }))
+        rest.setBackdropTelemetry({ lumaHigh: 0.95, lumaLow: 0.7, chroma: 0.1, detail: 0.6 })
+      }
       const restFrame = surface.restingSurfaceFrame(glass, { x: -1, y: -1, width: card.width, height: card.height }, radius, refraction)
       rest.render(restFrame)
+      const legibility = rest.getLegibilityParams()
+      if (legible) {
+        assert.ok(legibility && legibility.veilRgba[3] > glass.material.tintRgba[3], 'bright backdrop must thicken the resting veil')
+      }
 
       // 形变层：宿主提供的三层，落点就是同一份静息输入
       const refractEl = doc.createElement('div')
       const veilEl = doc.createElement('div')
       const canvasEl = doc.createElement('canvas')
       root.append(refractEl, veilEl, canvasEl)
-      const layers = morph.createMorphSurface({ refractBackdrop: refractEl, veil: veilEl, overlayCanvas: canvasEl }, `morph-${mode}`)
+      const layers = morph.createMorphSurface({ refractBackdrop: refractEl, veil: veilEl, overlayCanvas: canvasEl }, `morph-${id}`)
       disposers.push(() => layers.dispose())
-      const target = { glass, refraction, mode }
+      const target = { glass, refraction, mode, legibility }
       morph.renderMorphSurface(layers, target.mode, morph.morphSurfaceFrame({
         field: geometry.field,
         bounds,
@@ -1660,13 +1671,13 @@ test('Morph hand-off: the last morph frame lands on the resting glass material, 
       // 材质：除外投影（静息时由 CSS 画、形变时由叠加层按同一份 CSS 读数画）外逐项相同
       const { shadowBlur, shadowOffsetY, shadowAlpha, ...morphRest } = morphRendered.material
       const { shadowBlur: _b, shadowOffsetY: _o, shadowAlpha: _a, ...restRest } = restRendered.material
-      assert.deepEqual(morphRest, restRest, `${mode}: morph landing material must equal the resting material`)
-      assert.deepEqual({ shadowBlur, shadowOffsetY, shadowAlpha }, glass.shadow, `${mode}: morph overlay must paint the resting CSS drop shadow`)
+      assert.deepEqual(morphRest, restRest, `${id}: morph landing material must equal the resting material`)
+      assert.deepEqual({ shadowBlur, shadowOffsetY, shadowAlpha }, glass.shadow, `${id}: morph overlay must paint the resting CSS drop shadow`)
       assert.equal(restRendered.material.shadowAlpha, 0)
-      assert.deepEqual(morphRendered.veilOptics, restRendered.veilOptics, `${mode}: veil optics must match`)
-      assert.equal(morphRendered.refraction, restRendered.refraction, `${mode}: refraction config must be the very same object`)
+      assert.deepEqual(morphRendered.veilOptics, restRendered.veilOptics, `${id}: veil optics must match`)
+      assert.equal(morphRendered.refraction, restRendered.refraction, `${id}: refraction config must be the very same object`)
       assert.equal(morphRendered.theme, restRendered.theme)
-      assert.equal(layers.getEffectiveMode(), rest.getEffectiveMode(), `${mode}: morph must follow the resting mode`)
+      assert.equal(layers.getEffectiveMode(), rest.getEffectiveMode(), `${id}: morph must follow the resting mode`)
 
       if (mode === 'refract') {
         // 采样盒：形变折射层就是静息面板不取整的边框盒，与静态宿主自身采样的盒子一致
@@ -1674,13 +1685,13 @@ test('Morph hand-off: the last morph frame lands on the resting glass material, 
         assert.equal(refractEl.style.width, `${card.width}px`)
         assert.equal(refractEl.style.height, `${card.height}px`)
         assert.equal(refractEl.style.transform, `translate3d(${card.x}px, ${card.y}px, 0px)`)
-        assert.ok(host.style.backdropFilter.includes(`#rest-${mode}`), 'resting host samples its own border box')
+        assert.ok(host.style.backdropFilter.includes(`#rest-${id}`), 'resting host samples its own border box')
         // 同一张位移图与同一组滤镜参数：两个 SVG 滤镜除 id 外逐字相同
-        const restFilter = doc.getElementById(`rest-${mode}`)
-        const morphFilter = doc.getElementById(`morph-${mode}`)
+        const restFilter = doc.getElementById(`rest-${id}`)
+        const morphFilter = doc.getElementById(`morph-${id}`)
         assert.ok(restFilter && morphFilter, 'both surfaces must mount their Route B3 filter')
         const normalize = (el, id) => el.outerHTML.replaceAll(id, '#ID#')
-        assert.equal(normalize(morphFilter, `morph-${mode}`), normalize(restFilter, `rest-${mode}`), 'morph and resting Route B3 filters must be identical')
+        assert.equal(normalize(morphFilter, `morph-${id}`), normalize(restFilter, `rest-${id}`), 'morph and resting Route B3 filters must be identical')
         assert.equal(veilEl.style.background, host.style.background, 'refract tint must match')
       } else {
         assert.equal(refractEl.style.visibility, 'hidden')
