@@ -13,7 +13,7 @@ import { useGlassSurface } from './surface'
 
 type LensOptions = Pick<
   RefractFilterConfig,
-  'bezel' | 'strength' | 'dispersion' | 'abbeNumber' | 'rimReflection' | 'scaleMultiplier' | 'profile' | 'ior' | 'caustics'
+  'bezel' | 'strength' | 'dispersion' | 'abbeNumber' | 'rimReflection' | 'rimReflectionSource' | 'scaleMultiplier' | 'profile' | 'ior' | 'caustics'
 >
 
 type Tag = 'div' | 'span' | 'nav' | 'header' | 'section' | 'aside' | 'form' | 'footer' | 'label' | 'button' | 'a'
@@ -80,6 +80,9 @@ export function Glass<T extends Tag = 'div'>({
     dispersion: lens?.dispersion ?? (backdropMoving || lens?.abbeNumber ? 0 : tuningDispersion.dispersion),
     abbeNumber: lens?.abbeNumber ?? (backdropMoving || lens?.dispersion !== undefined ? 0 : tuningDispersion.abbeNumber),
     rimReflection: lens?.rimReflection ?? (moving === 'suspend' ? 0 : t.rimReflection),
+    // 宿主是 backdropTarget: 'container'，Chromium 只给滤镜宿主自身盒内的背景，向外采样碰不到玻璃周围，
+    // 只会把盒内颜色涂到最外一圈像素上；向内沿倒角法线取色才能铺满整条镜缘，宿主淡入淡出时也照常生效
+    rimReflectionSource: lens?.rimReflectionSource ?? 'inside',
     scaleMultiplier: lens?.scaleMultiplier ?? GLASS_REFRACT_SCALE_MULTIPLIER,
     profile: lens?.profile ?? t.profile,
     ior: lens?.ior ?? t.ior,

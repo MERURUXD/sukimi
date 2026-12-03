@@ -235,7 +235,7 @@ function outset(box: { x: number; y: number; width: number; height: number }, px
 }
 
 function refractionKeyOf(r: Partial<RefractFilterConfig>): string {
-  return `${r.bezel ?? ''}|${r.strength ?? ''}|${r.dispersion ?? ''}|${r.abbeNumber ?? ''}|${r.rimReflection ?? ''}|${r.scaleMultiplier ?? ''}|${r.profile ?? ''}|${r.ior ?? ''}|${r.caustics ?? ''}`
+  return `${r.bezel ?? ''}|${r.strength ?? ''}|${r.dispersion ?? ''}|${r.abbeNumber ?? ''}|${r.rimReflection ?? ''}|${r.rimReflectionSource ?? ''}|${r.scaleMultiplier ?? ''}|${r.profile ?? ''}|${r.ior ?? ''}|${r.caustics ?? ''}`
 }
 
 function legibilityKeyOf(l: GlassSurfaceOptions['legibility']): string {

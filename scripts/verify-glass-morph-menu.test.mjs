@@ -883,8 +883,9 @@ test('Route B3 refraction helpers & Popover / ContextMenu integration contracts'
   assert.ok(
     glassSrc.includes('abbeNumber:') &&
       glassSrc.includes("rimReflection: lens?.rimReflection ?? (moving === 'suspend' ? 0 : t.rimReflection)") &&
+      glassSrc.includes("rimReflectionSource: lens?.rimReflectionSource ?? 'inside'") &&
       glassSrc.includes('GLASS_REFRACT_SCALE_MULTIPLIER'),
-    'Static Glass must forward Cauchy abbeNumber, keep rimReflection active unless suspended, and apply GLASS_REFRACT_SCALE_MULTIPLIER',
+    'Static Glass must forward Cauchy abbeNumber, keep rimReflection active unless suspended, sample the rim reflection inward on its container host, and apply GLASS_REFRACT_SCALE_MULTIPLIER',
   )
   const glyphHostIdx = popoverSrc.indexOf('ref={glyphHostRef}')
   const morphSurfaceIdx = popoverSrc.indexOf('ref={morphSurfaceRef}')
@@ -938,14 +939,15 @@ test('Route B3 refraction helpers & Popover / ContextMenu integration contracts'
   )
   // 0.5.0: c2-squircle + Cauchy dispersion (abbeNumber) + Route B3 outward rim reflection
   filter.updateConfig({ profile: 'c2-squircle', abbeNumber: 24, dispersion: 0, rimReflection: 0.3 })
-  filter.updateFrame({
+  const rimFrame = {
     bounds: { x: 0, y: 0, width: 80, height: 60 },
     field: { blendK: 0, primitives: [{ center: { x: 40, y: 30 }, size: { width: 40, height: 24 }, radius: 12 }] },
     blurSigma: 4,
     saturate: 1.6,
     brightness: 1,
     contrast: 1,
-  })
+  }
+  filter.updateFrame(rimFrame)
   const dispNodes = [...document.querySelectorAll('#morph-test feDisplacementMap')]
   assert.ok(
     dispNodes.length >= 4,
@@ -954,6 +956,20 @@ test('Route B3 refraction helpers & Popover / ContextMenu integration contracts'
   assert.ok(
     dispNodes.some((n) => Number(n.getAttribute('scale')) < 0),
     'rimReflection > 0 must mount negative-scale outward feDisplacementMap for surrounding live-DOM reflection',
+  )
+  // 0.6.1: inward rim reflection source for container surfaces — no outward pass, filter region stays on the element box
+  filter.updateConfig({ rimReflectionSource: 'inside' })
+  filter.updateFrame(rimFrame)
+  const inwardNodes = [...document.querySelectorAll('#morph-test feDisplacementMap')]
+  assert.ok(
+    !inwardNodes.some((n) => Number(n.getAttribute('scale')) < 0),
+    "rimReflectionSource: 'inside' must not mount an outward (negative-scale) feDisplacementMap",
+  )
+  const inwardFilter = document.querySelector('filter#morph-test')
+  assert.notEqual(
+    inwardFilter?.getAttribute('filterUnits'),
+    'userSpaceOnUse',
+    "rimReflectionSource: 'inside' keeps the filter region on the element box",
   )
   filter.dispose()
 })
@@ -1472,6 +1488,16 @@ test('Glass surface lifecycle & backdropMotion: avoids duplicate mount refresh, 
     assert.equal(renderCalls, 3, 'refraction change should trigger one lightweight render')
     assert.equal(csCalls, 0, 'refraction-only update should reuse cached geometry without getComputedStyle')
     assert.equal(sessileAttrWrites, 0, 'refraction-only update should not toggle data-sessile')
+
+    // 3.1 Switching only the rim reflection source must reach the controller as a refraction change
+    await act(async () => {
+      root.render(
+        createElement(Harness, { opts: { ...baseOpts, refraction: { ...baseOpts.refraction, dispersion: 0, rimReflectionSource: 'inside' } } }),
+      )
+    })
+    assert.equal(renderCalls, 4, 'rimReflectionSource change should trigger one lightweight render')
+    assert.equal(lastRenderedFrame?.refraction?.rimReflectionSource, 'inside')
+    assert.equal(csCalls, 0, 'rimReflectionSource-only update should reuse cached geometry without getComputedStyle')
 
     // 3.5 Hidden host that changes legibility while hidden must sync setLegibility and new geometry on reappear
     size = { width: 0, height: 0 }
