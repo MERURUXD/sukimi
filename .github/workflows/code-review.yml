@@ -75,7 +75,7 @@ jobs:
       - name: Review
         if: env.HAS_MODEL == 'true' && steps.pr.outputs.same_repo == 'true'
         # alibaba/open-code-review v1.14.6
-        uses: alibaba/open-code-review@9791d18ca4efa33e750492351ca764d655128d81
+        uses: alibaba/open-code-review@90457245bcd4a0af3ad32856c8a4f03051c43e5f
         with:
           ocr_version: '1.14.6'
           llm_url: ${{ secrets.OCR_LLM_URL }}
