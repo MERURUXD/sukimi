@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@apollo/client':
-        specifier: ^4.3.10
-        version: 4.3.10(graphql-ws@6.5.0(graphql@17.1.0)(ws@8.22.0))(graphql@17.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rxjs@7.8.2)
+        specifier: ^4.3.12
+        version: 4.3.12(graphql-ws@6.5.0(graphql@17.1.0)(ws@8.22.0))(graphql@17.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rxjs@7.8.2)
       '@fontsource-variable/noto-sans-sc':
         specifier: ^5.3.2
         version: 5.3.2
@@ -30,8 +30,8 @@ importers:
         specifier: ^0.6.1
         version: 0.6.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-virtual':
-        specifier: ^3.14.34
-        version: 3.14.34(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: ^3.15.4
+        version: 3.15.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@use-gesture/react':
         specifier: ^10.3.1
         version: 10.3.1(react@19.3.1)
@@ -45,11 +45,11 @@ importers:
         specifier: ^6.5.0
         version: 6.5.0(graphql@17.1.0)(ws@8.22.0)
       i18next:
-        specifier: ^27.2.12
-        version: 27.2.12(typescript@6.0.3)
+        specifier: ^27.2.16
+        version: 27.2.16(typescript@6.0.3)
       lucide-react:
-        specifier: ^1.90.0
-        version: 1.90.0(@types/react@19.3.3)(react@19.3.1)
+        specifier: ^1.94.0
+        version: 1.94.0(@types/react@19.3.3)(react@19.3.1)
       motion:
         specifier: ^14.14.0
         version: 14.14.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -60,8 +60,8 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
       react-router:
-        specifier: ^8.5.4
-        version: 8.5.4(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: ^8.5.5
+        version: 8.5.5(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       rxjs:
         specifier: ^7.8.2
         version: 7.8.2
@@ -126,8 +126,8 @@ importers:
 
 packages:
 
-  '@apollo/client@4.3.10':
-    resolution: {integrity: sha512-+PjwQSZTcvmRprmTG99nANujWLuESrQzoSyWFZFOKCDA0sxR0rzv7Eps+mFDgwTP0u8pzJv8yEE7Wc0iJ/iZmg==}
+  '@apollo/client@4.3.12':
+    resolution: {integrity: sha512-F8jASAE9F1J+5G89rq3Lsl/8wKOR1jgTxR8Hwryt9ns0FOIMyiNvx216FyQmwg9Ar0pCr267t5oKXGWK24SPnQ==}
     peerDependencies:
       graphql: ^16.0.0 || ^17.0.0
       graphql-ws: ^5.5.5 || ^6.0.3
@@ -626,6 +626,11 @@ packages:
 
   '@graphql-typed-document-node/core@3.2.0':
     resolution: {integrity: sha512-mB9oAsNCm9aM3/SOv4YtBMqZbYj10R7dkq8byBqxGY/ncFwhf2oQzMV+LCRlWoDSEBJ3COiR1yeDvMtsoOsuFQ==}
+    peerDependencies:
+      graphql: ^0.8.0 || ^0.9.0 || ^0.10.0 || ^0.11.0 || ^0.12.0 || ^0.13.0 || ^14.0.0 || ^15.0.0 || ^16.0.0 || ^17.0.0
+
+  '@graphql-typed-document-node/core@3.3.0':
+    resolution: {integrity: sha512-crK4T0JUWj6LdSnXeSRgjXk3oJ36YfeTkJSDDjCv/K7n6gW9Nb+hzfzMaaJLuR3rQNduQQY8LywKILaK0UmWVQ==}
     peerDependencies:
       graphql: ^0.8.0 || ^0.9.0 || ^0.10.0 || ^0.11.0 || ^0.12.0 || ^0.13.0 || ^14.0.0 || ^15.0.0 || ^16.0.0 || ^17.0.0
 
@@ -1142,14 +1147,14 @@ packages:
     peerDependencies:
       vite: ^5.2.0 || ^6 || ^7 || ^8
 
-  '@tanstack/react-virtual@3.14.34':
-    resolution: {integrity: sha512-RxK8QJ84ZEiJvsH0Mcxkd2QvTDKkUpVxzlYj3cLm9pzjnkdKx79467YytZcNzA7hns6mjMuSHKsoMweQ0SNusA==}
+  '@tanstack/react-virtual@3.15.4':
+    resolution: {integrity: sha512-8rUSxvSzWmIAHYgPx+7aQ1TKOSdHw3WfqU71Z385vBo+z8doMopmnTSqIvLw4oHIJ5Cb1R5U82f7Q1TqoikXjQ==}
     peerDependencies:
       react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
       react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
 
-  '@tanstack/virtual-core@3.20.0':
-    resolution: {integrity: sha512-rCoZM0eKlBOwhpZu9Ai/RRyGV4E8z4IrPRYB4wikodOAm70Ty322FEILocX/ZFC8x4AwUBbD7nC4DSDO0gZ93A==}
+  '@tanstack/virtual-core@3.22.2':
+    resolution: {integrity: sha512-z/4l0ofpCPSTQPOlKp7BEzCr0ojvKwjJ1RYadtgILUqhTM15hsRPJ5nCKCWRiphZzqT9tBJjBD+Ol81FgK+PCg==}
 
   '@types/babel__core@7.20.5':
     resolution: {integrity: sha512-qoQprZvz5wQFJwMDqeseRXWv3rqMvhgpbXFfVyWhbx9X47POIA6i/+dXefEmZKoAgOaTdaIgNSMqMIU61yRyzA==}
@@ -1580,8 +1585,8 @@ packages:
     resolution: {integrity: sha512-UikN5yr7xsCDAq87Or5or0PAlD3HJJOKVzM05az588WnpDJ4Ux7a2A53Qi6gofGg2/EtvF/H4hCi/TXfCW4Y6w==}
     engines: {node: ^22.13.0 || >=24.0.0}
 
-  i18next@27.2.12:
-    resolution: {integrity: sha512-4jpNA4vesbGXIvhT4Y6DjdjhrqLFGIzFdFbg5KiOtkFk33dHRcllrfb5bJHLSK2ZSOFIhfqAYZtBZJ2MaEQrnw==}
+  i18next@27.2.16:
+    resolution: {integrity: sha512-eSnnyDZknNWxoqasLCZxf6VsDFwIjLKgLExelNWn74t6rR/EgSE1IJB+KulmXCp2x9AGjGhCBEGUXVfg2HkJYw==}
     engines: {node: '>=22'}
     peerDependencies:
       typescript: ^5 || ^6 || ^7
@@ -1811,8 +1816,8 @@ packages:
   lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}
 
-  lucide-react@1.90.0:
-    resolution: {integrity: sha512-XI8n7p0/a/mayznuOyYTGudRESzIJcjJfQkZw7/leue3gAjr7wQYcSNnrI1ZY05avg9c1mbyOm+JobTKmfq5nw==}
+  lucide-react@1.94.0:
+    resolution: {integrity: sha512-24k8ZpNKUwjFWDVjNwywaE6Do7tWZNidqAk2oRWxvRd8u6xVOnmrcqUHpnwAJey76Kv3HHGZb0F/doLvuunJSQ==}
     peerDependencies:
       '@types/react': '*'
       react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
@@ -1984,8 +1989,8 @@ packages:
     peerDependencies:
       react: ^19.3.1
 
-  react-router@8.5.4:
-    resolution: {integrity: sha512-3ZBpdF373JnGSbLLCleX0lLtBlazee2wglvSiyA1R0WARYs/hXHgWpkvkPBaysDYXnAYtRoaOsZtrwAV5SrQlQ==}
+  react-router@8.5.5:
+    resolution: {integrity: sha512-32uuYM/Yc647w2J5x/nbT+WNZbdoqGdUegH0Pg51nXEGdrt5VppHQzQ1V4cACcFMpdf00ohQw16eCGZwpJvATg==}
     engines: {node: '>=22.22.0'}
     peerDependencies:
       '@types/react': '>=19.2.0'
@@ -2324,9 +2329,9 @@ packages:
 
 snapshots:
 
-  '@apollo/client@4.3.10(graphql-ws@6.5.0(graphql@17.1.0)(ws@8.22.0))(graphql@17.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rxjs@7.8.2)':
+  '@apollo/client@4.3.12(graphql-ws@6.5.0(graphql@17.1.0)(ws@8.22.0))(graphql@17.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rxjs@7.8.2)':
     dependencies:
-      '@graphql-typed-document-node/core': 3.2.0(graphql@17.1.0)
+      '@graphql-typed-document-node/core': 3.3.0(graphql@17.1.0)
       '@wry/caches': 1.0.1
       '@wry/equality': 0.5.7
       '@wry/trie': 0.5.0
@@ -2855,7 +2860,7 @@ snapshots:
   '@graphql-tools/executor@2.0.3(graphql@17.1.0)':
     dependencies:
       '@graphql-tools/utils': 12.1.0(graphql@17.1.0)
-      '@graphql-typed-document-node/core': 3.2.0(graphql@17.1.0)
+      '@graphql-typed-document-node/core': 3.3.0(graphql@17.1.0)
       '@repeaterjs/repeater': 3.1.0
       '@whatwg-node/disposablestack': 0.1.0
       '@whatwg-node/promise-helpers': 2.0.2
@@ -2995,7 +3000,7 @@ snapshots:
 
   '@graphql-tools/utils@12.1.0(graphql@17.1.0)':
     dependencies:
-      '@graphql-typed-document-node/core': 3.2.0(graphql@17.1.0)
+      '@graphql-typed-document-node/core': 3.3.0(graphql@17.1.0)
       '@whatwg-node/promise-helpers': 2.0.2
       cross-inspect: 1.0.1
       graphql: 17.1.0
@@ -3003,14 +3008,14 @@ snapshots:
 
   '@graphql-tools/utils@13.2.2(graphql@17.1.0)':
     dependencies:
-      '@graphql-typed-document-node/core': 3.2.0(graphql@17.1.0)
+      '@graphql-typed-document-node/core': 3.3.0(graphql@17.1.0)
       '@whatwg-node/promise-helpers': 2.0.2
       graphql: 17.1.0
       tslib: 2.9.1
 
   '@graphql-tools/utils@13.2.3(graphql@17.1.0)':
     dependencies:
-      '@graphql-typed-document-node/core': 3.2.0(graphql@17.1.0)
+      '@graphql-typed-document-node/core': 3.3.0(graphql@17.1.0)
       '@whatwg-node/promise-helpers': 2.0.2
       graphql: 17.1.0
       tslib: 2.9.1
@@ -3025,6 +3030,10 @@ snapshots:
       tslib: 2.9.1
 
   '@graphql-typed-document-node/core@3.2.0(graphql@17.1.0)':
+    dependencies:
+      graphql: 17.1.0
+
+  '@graphql-typed-document-node/core@3.3.0(graphql@17.1.0)':
     dependencies:
       graphql: 17.1.0
 
@@ -3381,13 +3390,13 @@ snapshots:
       tailwindcss: 4.3.5
       vite: 8.4.1(@types/node@24.19.4)(jiti@2.7.0)(yaml@2.9.1)
 
-  '@tanstack/react-virtual@3.14.34(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@tanstack/react-virtual@3.15.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@tanstack/virtual-core': 3.20.0
+      '@tanstack/virtual-core': 3.22.2
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@tanstack/virtual-core@3.20.0': {}
+  '@tanstack/virtual-core@3.22.2': {}
 
   '@types/babel__core@7.20.5':
     dependencies:
@@ -3770,7 +3779,7 @@ snapshots:
     transitivePeerDependencies:
       - '@noble/hashes'
 
-  i18next@27.2.12(typescript@6.0.3):
+  i18next@27.2.16(typescript@6.0.3):
     optionalDependencies:
       typescript: 6.0.3
 
@@ -3969,7 +3978,7 @@ snapshots:
     dependencies:
       yallist: 3.1.1
 
-  lucide-react@1.90.0(@types/react@19.3.3)(react@19.3.1):
+  lucide-react@1.94.0(@types/react@19.3.3)(react@19.3.1):
     dependencies:
       react: 19.3.1
     optionalDependencies:
@@ -4124,7 +4133,7 @@ snapshots:
       react: 19.3.1
       scheduler: 0.28.0
 
-  react-router@8.5.4(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  react-router@8.5.5(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       '@remix-run/route-pattern': 0.22.1
       cookie-es: 3.1.1
